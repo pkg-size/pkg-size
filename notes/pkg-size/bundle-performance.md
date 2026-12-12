@@ -2,6 +2,12 @@
 
 Computing Brotli only on request is the largest measured opportunity for large bundles. Across 18 successful queries, the median of the per-query medians fell from 346 ms to 203 ms when bypassing Brotli. The two largest bundles accounted for 7.7 seconds of the 9.9 seconds spent in Brotli across the summed medians. For small selections, installation can cost more than compression.
 
+## Interactive export discovery
+
+Load only the requested entry at startup. On 2026-12-13 (macOS arm64, Node 26.15.0, Rolldown 1.5.0), `node dist/cli/index.mjs bundle date-fns@4.1.0 -i` showed `741 entry points` and `250 exports` at the root. Discovering every section up front would require another 740 entry queries. The [picker](../../src/cli/ui/bundle-picker/index.ts) loads each section on demand, so a filter can match unopened subpaths by name but cannot search inside them yet.
+
+In a terminal, select `add`, expand `./locale`, filter with `/ja`, and select `ja`. Resizing from 125 to 36 columns kept `ja` focused. The summary showed `7.6 kB minified, 2.7 kB gzip`, consistent with `"size":7639,"sizeGzip":2724` from `node dist/cli/index.mjs bundle 'date-fns@4.1.0{add}' 'date-fns/locale{ja}' --json`. The [picker tests](../../tests/specs/bundle-picker.ts) also cover rapid toggles: clearing the last selection completes synchronously, so a second toggle in the same input chunk must be able to start a new build immediately.
+
 ## Method
 
 Measured 2026-12-13 at [the baseline compression loop](https://github.com/pkg-size/pkg-size/blob/2aee97e7486bdcef895448e8ebad6dc754076124/src/bundle/index.ts#L72-L80) with Node 26.15.0, pnpm 12.29.0 and Rolldown 1.5.0 on macOS arm64. Run `pnpm build` first. Time a fresh process through exit for each row, quoting each selector separately:

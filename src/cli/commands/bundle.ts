@@ -1,24 +1,15 @@
 import { createInterface } from 'node:readline';
 import { cli } from 'cleye';
 import {
-	withBundle, prepareBundleQuery, type BundleSession, type BundleSizes, type BundleOptions,
+	withBundle, prepareBundleQuery, type BundleSession, type BundleOptions,
 } from '../../bundle/index.js';
 import { withConsumer } from '../../install/consumer.js';
 import { parseBundleSelectors, moduleInstallSpec } from '../../bundle/selector.js';
-import { formatSize } from '../ui/format.js';
+import { formatBundleSizes } from '../ui/format.js';
+import { pickExports } from '../ui/bundle-picker/index.js';
 import { packageManagerFlag, SizeTypeValidator } from '../flags.js';
 
-const report = ({ size, sizeGzip, sizeBrotli }: BundleSizes) => {
-	const parts = [`${formatSize(size)} minified`];
-	if (sizeGzip !== undefined) {
-		parts.push(`${formatSize(sizeGzip)} gzip`);
-	}
-	if (sizeBrotli !== undefined) {
-		parts.push(`${formatSize(sizeBrotli)} Brotli`);
-	}
-	return parts.join(', ');
-};
-
+// Numbered prompt for piped input; terminals get the full-screen picker
 const explore = async (session: BundleSession, subpath: string, sizes: BundleOptions['sizes']) => {
 	let current = await session.discover(subpath);
 	const selected = new Map<string, {
@@ -85,7 +76,7 @@ const explore = async (session: BundleSession, subpath: string, sizes: BundleOpt
 					: await session.measureImports([...selected.values()], sizes);
 				const size = result?.size ?? 0;
 				console.log([...selected.keys()].join(', ') || 'No exports selected');
-				console.log(`${result ? report(result) : '0 B'} (${size - previous} B change)`);
+				console.log(`${result ? formatBundleSizes(result) : '0 B'} (${size - previous} B change)`);
 				previous = size;
 			}
 			prompt();
@@ -134,7 +125,29 @@ const bundle = () => cli({
 			throw new Error('Use interactive mode without braces');
 		}
 		const installSpec = moduleInstallSpec(bundleModule);
-		await withBundle(installSpec, { packageManager }, session => explore(session, subpath, sizes));
+		const { stdin, stdout } = process;
+		await withBundle(installSpec, { packageManager }, async (session) => {
+			if (!stdin.isTTY || !stdout.isTTY) {
+				return explore(session, subpath, sizes);
+			}
+			const picked = await pickExports({
+				session,
+				subpath,
+				sizes,
+				title: installSpec,
+				input: stdin,
+				output: stdout,
+			});
+			if (picked.type === 'abort') {
+				process.exitCode = 130;
+				return;
+			}
+			const lines = picked.selection.map(({ entry, exports }) => `${entry}{${exports.join(',')}}`);
+			console.log(lines.join('\n') || 'No exports selected');
+			if (picked.sizes) {
+				console.log(formatBundleSizes(picked.sizes));
+			}
+		});
 		return;
 	}
 	const query = await prepareBundleQuery(selectors);
@@ -145,7 +158,7 @@ const bundle = () => cli({
 		console.log(JSON.stringify(result));
 	} else {
 		const entry = 'entry' in result ? result.entry : result.entries.map(({ entry: name }) => name).join(', ');
-		console.log(`${entry}: ${report(result)}`);
+		console.log(`${entry}: ${formatBundleSizes(result)}`);
 	}
 });
 
