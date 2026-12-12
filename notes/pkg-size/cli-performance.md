@@ -48,3 +48,20 @@ On 2026-12-13 with pnpm 12.29.0, run the [previous CLI](https://github.com/pkg-s
 | `bundle webpack@5.101.3` | 557 ms | 404 ms |
 
 The first Lucide run took 455 ms with project links and 696 ms with global links. A one-off CI job with an empty store may pay more to populate it than it saves. With a fresh `pnpm_config_store_dir`, running the date-fns bundle, `exports date-fns@4.1.0`, then the same bundle left one linked date-fns package in the store. Both bundles measured 39,270 minified bytes and discovery returned 250 exports.
+
+## Background deletion
+
+Keep [awaited removal](../../src/install/disposable-directory.ts) as the default. Moving cleanup to a detached process saved about 100 ms before CLI exit for thousands of files, but saved less than 1 ms in the cleanup step for the local checkout. Consider background cleanup for large CLI installs if callers can accept files remaining after exit. The experiment did not test interrupted workers or packaging the worker with the CLI.
+
+On 2026-12-13, run `node dist/cli/index.mjs install <spec> -p pnpm --json` at [the store reuse revision](https://github.com/pkg-size/pkg-size/commit/4859abf) on the same machine and runtimes as above. Use a fresh `TMPDIR` per process. With `node --import`, intercept only `fs.promises.rm` for the temporary consumer. Compare the original call with dynamically importing `poof@3.1.1` and awaiting `poof(basename(target), { cwd: dirname(target) })`. Require one deletion and no reported errors. After one warm-up pair, alternate the order for seven pairs. Check that `TMPDIR` is empty every 2 ms after exit before starting the next run.
+
+Medians below show current / poof. Cleanup measures the awaited call including import. Empty measures from launch until the first observation of an empty directory after exit. Peak RSS from `/usr/bin/time -l` excludes the detached worker.
+
+| Spec | Reported files | Cleanup (ms) | CLI exit (ms) | Empty (ms) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `is-odd@3.0.1` | 8 | 1.5 / 4.2 | 113.0 / 116.5 | 113.0 / 141.5 | 66.5 / 68.1 |
+| `.` | 106 | 5.0 / 4.1 | 163.6 / 157.5 | 163.7 / 184.2 | 78.3 / 79.0 |
+| `webpack@5.101.3` | 3,402 | 90.8 / 4.3 | 330.1 / 225.5 | 330.2 / 332.0 | 90.5 / 90.9 |
+| `date-fns@4.1.0` | 5,326 | 97.8 / 4.4 | 322.0 / 220.0 | 322.2 / 331.3 | 88.4 / 81.0 |
+
+All 64 runs left empty temporary directories. JSON matched per spec after removing `installTime` and package paths and sorting file lists. The checkout reported `"totalSize":23107956`. File count distinguished these cases better than bytes: the checkout installed more bytes than either large tree.
