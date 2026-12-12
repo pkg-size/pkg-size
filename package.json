@@ -34,7 +34,7 @@
 			}
 		}
 	},
-	"packageManager": "pnpm@10.24.0",
+	"packageManager": "pnpm@12.29.0",
 	"scripts": {
 		"build": "pkgroll --export-condition=node --minify --clean-dist",
 		"lint": "lintroll --cache",

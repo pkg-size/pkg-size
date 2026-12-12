@@ -15,15 +15,15 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Setup pnpm
-        uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           run_install: true
       - name: Lint
         run: pnpm lint
-      - name: Test
-        run: pnpm test --if-present
       - name: Build
-        run: pnpm build --if-present
+        run: pnpm build
+      - name: Test
+        run: pnpm test
       - name: Release
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
