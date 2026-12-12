@@ -58,11 +58,11 @@ type BundleOptions = InstallSizeOptions & {
     exports?: string[];
 };
 declare const getBundleSize: (spec: string, options?: BundleOptions) => Promise<{
-    entry: string;
-    exports: string[];
     size: number;
     sizeGzip: number;
     sizeBrotli: number;
+    entry: string;
+    exports: string[];
 }>;
 declare const getExports: (spec: string, options?: BundleOptions) => Promise<{
     entry: string;
