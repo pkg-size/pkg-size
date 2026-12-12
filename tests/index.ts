@@ -6,6 +6,7 @@ import packageUtilsTests from './specs/package-utils.js';
 import sortingTests from './specs/sorting.js';
 import parseAuthorTests from './specs/parse-author.js';
 import bundlePickerTests from './specs/bundle-picker.js';
+import consumerTests from './specs/consumer.js';
 
 await describe(`Node ${process.version}`, () => {
 	apiTests();
@@ -15,4 +16,5 @@ await describe(`Node ${process.version}`, () => {
 	sortingTests();
 	parseAuthorTests();
 	bundlePickerTests();
+	consumerTests();
 });

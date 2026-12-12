@@ -39,6 +39,12 @@ Tested ten built packages on 2026-12-13 with the [compiled CLI](https://github.c
 - Passing `--offline` to the consumer's pnpm install preserved all ten checks with a warm store. With empty store and metadata directories, a dependency-free bundle passed but an install requiring `esbuild@~0.28.0` failed. The CLI printed the failed command. Capturing pnpm stdout separately revealed the missing metadata. Preserve the underlying diagnostic when reporting installation failures.
 - For three dependency-free local bundles, a temporary pnpm substitute extracted the prepared archive into the disposable consumer's `node_modules` and wrote the dependency mapping. Six alternating pairs per package with `/usr/bin/time -l` on the compiled Markdown check reduced median wall times from 140 to 90, 130 to 80 and 150 to 100 ms. Median peak RSS changed by at most 0.1 MiB (100 to 104 MiB). All checks passed. Separate `bundle . -p pnpm --json` runs matched the entire parsed result for each package, including module records. Keep the consumer isolated so undeclared dependencies cannot resolve from the development checkout.
 
+### Skipping installation for local bundles
+
+The first implementation accepted only numeric releases. All three dependency-free inputs used `0.0.0-semantic-release`, so the manager still ran. The [consumer test](../../tests/specs/consumer.ts) now uses that prerelease and a manager that always fails, so a fallback cannot silently pass.
+
+On 2026-12-13, repeated the comparison above against the [compiled baseline](https://github.com/pkg-size/pkg-size/commit/cab30c12124fc71b7fdd405f22efb27fa72eaa89) with `/usr/bin/time -l node "$cli" markdown README.md --check` and six alternating pairs per input. Median times fell from 155 to 95, 145 to 90 and 140 to 95 ms. Median peak RSS changed by at most 0.8 MiB. A control with dependencies still ran pnpm and took 165 versus 175 ms. All checks passed. For the three eligible inputs, `bundle . -p pnpm --json` matched every baseline field after removing the new `externalImports` field.
+
 ### Parsing and formatting
 
 Scanning for fences alone misses inline and indented code. The [Markdown command](../../src/cli/commands/markdown.ts) uses comment offsets from `gfm-comments` 1.0.0 so it can replace a value without reformatting the document. The fixture puts an invalid query in all three kinds of code. `markdown README.md guide.md --check` reported `Stale measurements in README.md, guide.md`, and the update preserved all three examples. Recheck these cases if the parser changes.
