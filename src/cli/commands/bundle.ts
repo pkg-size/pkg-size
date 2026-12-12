@@ -1,26 +1,10 @@
 import { createInterface } from 'node:readline';
-import { command } from 'cleye';
+import { cli } from 'cleye';
 import {
-	getBundleSize, getExports, withBundle, type BundleSession,
+	getBundleSize, withBundle, type BundleSession,
 } from '../../bundle/index.js';
 import { formatSize } from '../ui/format.js';
-import { PackageManagerType } from './install.js';
-
-const flags = {
-	packageManager: {
-		type: PackageManagerType,
-		alias: 'p',
-		description: 'Package manager (npm, pnpm, yarn)',
-	},
-	subpath: {
-		type: String,
-		description: 'Import a package subpath, e.g. ./format',
-	},
-	json: {
-		type: Boolean,
-		description: 'JSON output',
-	},
-} as const;
+import { bundleFlags } from '../flags.js';
 
 const report = ({ size, sizeGzip, sizeBrotli }: Awaited<ReturnType<typeof getBundleSize>>) => (
 	`${formatSize(size)} minified, ${formatSize(sizeGzip)} gzip, ${formatSize(sizeBrotli)} Brotli`
@@ -92,26 +76,10 @@ const explore = async (session: BundleSession, subpath = '.') => {
 	}
 };
 
-export const exportsCommand = command({
-	name: 'exports',
-	parameters: ['[spec]'],
-	flags,
-	help: { description: 'List browser ESM exports and declared subpaths' },
-}, async (argv) => {
-	const result = await getExports(argv._.spec ?? '.', argv.flags);
-	if (argv.flags.json) {
-		console.log(JSON.stringify(result));
-	} else {
-		console.log(result.entry, result.exports.join(', '));
-		console.log('Subpaths:', result.subpaths.join(', '));
-	}
-});
-
-export const bundleCommand = command({
-	name: 'bundle',
+const bundle = () => cli({
 	parameters: ['[spec]'],
 	flags: {
-		...flags,
+		...bundleFlags,
 		exports: {
 			type: String,
 			description: 'Comma-separated exports, optionally prefixed with subpath:',
@@ -142,3 +110,5 @@ export const bundleCommand = command({
 	});
 	console.log(json ? JSON.stringify(result) : `${result.entry}: ${report(result)}`);
 });
+
+export default bundle;

@@ -203,7 +203,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid sort property: "invalid". Must be: name, version, size, license, author, dependencySize, dependencyCount, level');
+					expect(result.stderr).toBe('Error: Flag "--sort-by": Invalid sort property: "invalid". Must be: name, version, size, license, author, dependencySize, dependencyCount, level');
 				}
 			});
 
@@ -220,7 +220,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid sort direction: "up". Must be: asc, desc');
+					expect(result.stderr).toBe('Error: Flag "--sort-by": Invalid sort direction: "up". Must be: asc, desc');
 				}
 			});
 
@@ -237,7 +237,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid group: "invalid". Must be: scope, license, author, level');
+					expect(result.stderr).toBe('Error: Flag "--group-by": Invalid group: "invalid". Must be: scope, license, author, level');
 				}
 			});
 
@@ -254,7 +254,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid size type: "invalid". Must be: raw, gzip, or brotli');
+					expect(result.stderr).toBe('Error: Flag "--size": Invalid size type: "invalid". Must be: raw, gzip, or brotli');
 				}
 			});
 
@@ -271,7 +271,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid sort property: "invalid". Must be: name, size');
+					expect(result.stderr).toBe('Error: Flag "--sort-by": Invalid sort property: "invalid". Must be: name, size');
 				}
 			});
 
@@ -288,7 +288,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid package manager: "invalid". Must be: npm, pnpm, or yarn');
+					expect(result.stderr).toBe('Error: Flag "--package-manager": Invalid package manager: "invalid". Must be: npm, pnpm, or yarn');
 				}
 			});
 		});

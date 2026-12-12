@@ -1,4 +1,4 @@
-import { command } from 'cleye';
+import { cli } from 'cleye';
 import { underline, yellow, bold } from 'ansis';
 import { getPackageSize } from '../../local/index.js';
 import type { FileEntry } from '../../local/types.js';
@@ -59,8 +59,7 @@ const getSortProperty = (
 	return 'path';
 };
 
-export const publishCommand = command({
-	name: 'publish',
+const publish = () => cli({
 	parameters: ['[path]'],
 	flags: {
 		size: {
@@ -151,3 +150,5 @@ export const publishCommand = command({
 		{ align: ['right', 'left'] },
 	);
 });
+
+export default publish;

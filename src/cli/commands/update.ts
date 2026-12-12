@@ -1,12 +1,12 @@
 import fsp from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { command } from 'cleye';
+import { cli } from 'cleye';
 import { getBundleSize } from '../../bundle/index.js';
 import { getInstallSize } from '../../install/index.js';
 import { analyzeNodeModules } from '../../install/analyze-node-modules.js';
 import { getPackageSize } from '../../local/index.js';
 import { formatSize } from '../ui/format.js';
-import { PackageManagerType } from './install.js';
+import { PackageManagerType } from '../flags.js';
 
 const measure = async (query: string) => {
 	const [operation, ...args] = query.trim().split(/\s+/);
@@ -108,8 +108,7 @@ const interpolate = async (source: string) => {
 	return output + source.slice(offset);
 };
 
-export const updateCommand = command({
-	name: 'update',
+const update = () => cli({
 	parameters: ['[file]'],
 	flags: {
 		check: {
@@ -132,3 +131,5 @@ export const updateCommand = command({
 		await fsp.writeFile(file, updated);
 	}
 });
+
+export default update;

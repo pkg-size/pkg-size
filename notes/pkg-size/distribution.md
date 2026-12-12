@@ -23,6 +23,14 @@ Use `.cjs` for both `main` and `bin` in the [manifest](../../package.json). On 2
 
 In a disposable source copy with dependencies installed, `npm pack` ran the prepack build and manifest cleanup. In a fresh directory, `npm install --ignore-scripts --no-fund --no-audit ./pkg-size-0.0.0-semantic-release.tgz` installed the tarball. `node_modules/.bin/pkg-size bundle is-odd@3.0.1 -p npm --json` reported `"size":886,"sizeGzip":464,"sizeBrotli":387`. Both `Object.keys(require("pkg-size"))` and `Object.keys(await import("pkg-size"))` exposed `analyzeNodeModules`, `getBundleSize`, `getExports`, `getInstallSize` and `getPackageSize`. `tsc --noEmit --module nodenext --target es2022 node_modules/pkg-size/dist/index.d.{cts,mts}` exited successfully.
 
+## Lazy CLI commands
+
+The [CLI entry point](../../src/cli/index.ts) uses cleye's callback mode because synchronous parsing printed help and exited with status 1 for both `pkg-size` and `pkg-size invalid-command`. The callback preserves the [existing help behavior](../../tests/specs/cli.ts) and lets cleye dispatch the matched command. Each module exports a function that returns its command promise so the CommonJS entry point can catch failures without top-level `await`.
+
+On 2026-12-12 with Node 22.18.0 and pkgroll 2.21.4, after `pnpm build`, `NODE_DEBUG=module node dist/cli/index.cjs --help` loaded only `cli/index.cjs`, `index-cqwZ6xTd.cjs` and `_commonjsHelpers-DQu_i7hi.cjs` from `dist`. Adding `analyze` before `--help` loaded the analyze command and its dependencies. Chunk hashes vary between builds.
+
+The [published cleye manifest](https://registry.npmjs.org/cleye/3.0.0-beta.2) declares `"node": ">=22.22.2"`. We pin and bundle this beta. `CI=1 NO_COLOR=1 pnpm test` reported `390 passed` with the [CLI harness](../../tests/index.ts) running the built executable on Node 22.18.0 and 20.19.0. Recheck both targets before upgrading cleye or making it an external runtime dependency.
+
 ## Audit scope
 
 On the same date, `pnpm audit --json` reported 2 critical, 36 high, 16 moderate and 2 low findings. The first reported dependency paths for the critical findings were `.>lintroll>get-conditions>shell-quote` and `.>get-node>execa>cross-spawn`. These are development tool paths. Counts depend on the advisory database and do not establish exposure in the published CLI. The [manifest](https://github.com/pkg-size/pkg-size/blob/b5c94bc8aaae05769ad64e7d2f81b4945cc18df3/package.json#L48-L78) lists both tooling and bundled libraries under `devDependencies`, so filtering those out cannot establish the safety of the built files either.
