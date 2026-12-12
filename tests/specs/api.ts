@@ -12,6 +12,23 @@ import { definePackageJson } from '../utils/package-json.js';
 export default () => {
 	describe('API', () => {
 		describe('Local Mode', () => {
+			test('reports emitted imports once, excluding runtime createRequire targets', async () => {
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'runtime-imports',
+						version: '1.0.0',
+						exports: './index.mjs',
+					}),
+					'index.mjs': `
+						import { createRequire } from 'node:module';
+						export default createRequire(import.meta.url)('runtime-only');
+						export const load = () => Promise.all([import('node:fs'), import('node:module')]);
+					`,
+				});
+				const result = await getBundleSize(fixture.path, { packageManager: 'npm' });
+				expect(result.externalImports).toEqual(['node:fs', 'node:module']);
+			});
+
 			test('reports UTF-8 bytes for the retained module before minification', async () => {
 				const source = 'export const a = "あ"; export const b = 2;';
 				await using fixture = await createFixture({
@@ -26,6 +43,7 @@ export default () => {
 					packageManager: 'npm',
 					exports: ['a'],
 				});
+				expect(result.externalImports).toEqual([]);
 				expect(result.modules).toEqual([{
 					path: '@test/unicode/index.mjs',
 					originalSize: Buffer.byteLength(source),

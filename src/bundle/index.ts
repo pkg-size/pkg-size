@@ -110,6 +110,25 @@ const sizes = (files: RolldownOutput['output'], requested: BundleOptions['sizes'
 	return result;
 };
 
+const measureOutput = (outputFiles: RolldownOutput['output'], requested: BundleOptions['sizes']) => {
+	const fileNames = new Set(outputFiles.map(file => file.fileName));
+	const externalImports = new Set<string>();
+	for (const file of outputFiles) {
+		if (file.type === 'chunk') {
+			for (const specifier of [...file.imports, ...file.dynamicImports]) {
+				if (!fileNames.has(specifier)) {
+					externalImports.add(specifier);
+				}
+			}
+		}
+	}
+	return {
+		outputFiles,
+		externalImports: [...externalImports].sort(),
+		...sizes(outputFiles, requested),
+	};
+};
+
 type Entry = {
 	entry: string;
 	exports: string[];
@@ -157,8 +176,8 @@ const createSession = (directory: string, name: string) => {
 			const result = await whole(directory, entry);
 			return {
 				entry,
-				...result,
-				...sizes(result.outputFiles, requested),
+				exports: result.exports,
+				...measureOutput(result.outputFiles, requested),
 			};
 		}
 		const names = [...new Set(selection)];
@@ -173,8 +192,7 @@ const createSession = (directory: string, name: string) => {
 		return {
 			entry,
 			exports: names,
-			outputFiles,
-			...sizes(outputFiles, requested),
+			...measureOutput(outputFiles, requested),
 		};
 	};
 	return {
@@ -278,7 +296,6 @@ const measureCombined = async (directory: string, modules: BundleModule[], names
 	const outputFiles = await bundleImports(directory, entries);
 	return {
 		entries,
-		outputFiles,
-		...sizes(outputFiles, requested),
+		...measureOutput(outputFiles, requested),
 	};
 };

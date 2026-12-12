@@ -27,6 +27,7 @@ export default () => {
 				const whole = await pkgSizeCli(fixture.path, ['bundle', '-p', 'npm', '--json']);
 				const bundle = JSON.parse(whole.stdout);
 				expect(bundle.exports).toEqual(['join', 'readFile']);
+				expect(bundle.externalImports).toEqual(['node:fs', 'path']);
 				expect(bundle.size).toBeGreaterThan(0);
 				expect(bundle.sizeGzip).toBeGreaterThan(0);
 				expect(bundle).not.toHaveProperty('sizeBrotli');
@@ -103,6 +104,7 @@ export default () => {
 				const raw = await run('bundle', '.{a}', './/sub{b}', '-p', 'npm', '--size', 'raw', '--json');
 				expect(JSON.parse(raw.stdout)).toEqual({
 					entries: result.entries,
+					externalImports: [],
 					modules: result.modules,
 					size: result.size,
 				});
