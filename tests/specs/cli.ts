@@ -1,11 +1,300 @@
-import { testSuite, expect } from 'manten';
+import fsp from 'node:fs/promises';
+import { stripVTControlCharacters } from 'node:util';
+import { describe, test, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
-import type { PkgSizeCli } from '../utils/pkg-size.js';
+import { pkgSizeCli } from '../utils/pkg-size.js';
 import { definePackageJson } from '../utils/package-json.js';
 
-export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
-	describe('CLI', ({ describe }) => {
-		describe('General', ({ test }) => {
+export default () => {
+	describe('CLI', () => {
+		describe('General', () => {
+			test('externalizes Node built-ins but rejects missing packages', async () => {
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'node-only',
+						version: '1.0.0',
+						exports: {
+							'.': './index.mjs',
+							'./missing': './missing.mjs',
+							'./native': './native.mjs',
+						},
+					}),
+					'index.mjs': 'export { readFile } from "node:fs"; export { join } from "path";',
+					'missing.mjs': 'import "missing-package";',
+					'native.mjs': 'import "./binding.node";',
+					'binding.node': Buffer.from([255]),
+				});
+				const whole = await pkgSizeCli(fixture.path, ['bundle', '-p', 'npm', '--json']);
+				const bundle = JSON.parse(whole.stdout);
+				expect(bundle.exports).toEqual(['join', 'readFile']);
+				expect(bundle.externalImports).toEqual(['node:fs', 'path']);
+				expect(bundle.size).toBeGreaterThan(0);
+				expect(bundle.sizeGzip).toBeGreaterThan(0);
+				expect(bundle).not.toHaveProperty('sizeBrotli');
+				const result = await pkgSizeCli(fixture.path, ['bundle', './/missing', '-p', 'npm', '--json']);
+				expect('exitCode' in result && result.exitCode).toBe(1);
+				expect(result.stdout).toBe('');
+				expect(result.stderr).toContain('could not resolve "missing-package"');
+				const native = await pkgSizeCli(fixture.path, ['bundle', './/native', '-p', 'npm', '--json']);
+				expect(native.stdout).toBe('');
+				expect(native.stderr).toContain('native Node.js addon "binding.node"');
+			});
+
+			test('bundles selected imports together and checks Markdown without writing', async () => {
+				const marker = '<!-- pkg-size bundle .{a} .//sub{b} -p npm -->';
+				const end = '<!-- /pkg-size -->';
+				const example = '```md\n<!-- pkg-size example -->unchanged<!-- /pkg-size -->\n```';
+				const source = `Start ${marker}?${end} and ${marker}?${end}.\n${example}\n`;
+				const guide = `Ignore \`<!-- pkg-size example -->unchanged${end}\`.\n\n    <!-- pkg-size example -->unchanged${end}\n\nSize: ${marker}?${end}\n`;
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'local-test',
+						version: '1.0.0',
+						exports: {
+							'.': {
+								import: './index.js',
+								require: './missing.cjs',
+							},
+							'./*': './entries/*.js',
+							'./private': null,
+						},
+					}),
+					'index.js': `export default "${'z'.repeat(1000)}"; export const a = 1;`,
+					'entries/sub.js': 'export const b = 2;',
+					'entries/private.js': 'export const hidden = 3;',
+					'README.md': source,
+					'guide.md': guide,
+				});
+				const run = (...args: string[]) => pkgSizeCli(fixture.path, args);
+				const discovery = await run('exports', '.', '-p', 'npm', '--json');
+				expect(JSON.parse(discovery.stdout)).toEqual({
+					entry: 'local-test',
+					exports: ['a', 'default'],
+					subpaths: ['./sub'],
+				});
+				const selected = await run('bundle', '.{a}', './/sub{b}', '-p', 'npm', '--json');
+				const result = JSON.parse(selected.stdout);
+				expect(result.entries).toEqual([
+					{
+						entry: 'local-test',
+						exports: ['a'],
+					},
+					{
+						entry: 'local-test/sub',
+						exports: ['b'],
+					},
+				]);
+				expect(result.size).toBeLessThan(100);
+				expect(result.modules).toEqual([
+					{
+						path: 'local-test/index.js',
+						originalSize: Buffer.byteLength(`export default "${'z'.repeat(1000)}"; export const a = 1;`),
+						renderedSize: Buffer.byteLength('const a = 1;\n'),
+						renderedExports: ['a'],
+					},
+					{
+						path: 'local-test/entries/sub.js',
+						originalSize: Buffer.byteLength('export const b = 2;'),
+						renderedSize: Buffer.byteLength('const b = 2;\n'),
+						renderedExports: ['b'],
+					},
+				]);
+				expect(result.sizeGzip).toBeGreaterThan(0);
+				expect(result).not.toHaveProperty('sizeBrotli');
+				const raw = await run('bundle', '.{a}', './/sub{b}', '-p', 'npm', '--size', 'raw', '--json');
+				expect(JSON.parse(raw.stdout)).toEqual({
+					entries: result.entries,
+					externalImports: [],
+					modules: result.modules,
+					size: result.size,
+				});
+				const interactive = await pkgSizeCli(fixture.path, ['bundle', '.', '-i', '-p', 'npm', '--size', 'brotli'], '1\ncd ./sub\n1\n1\ncd .\n1\nq\n');
+				expect(interactive.stdout).toContain(`.:a, ./sub:b\n${result.size} B minified`);
+				expect(interactive.stdout).toContain(' Brotli');
+				expect(interactive.stdout).not.toContain(' gzip');
+				expect(interactive.stdout).toContain('No exports selected');
+				const missing = await run('bundle', '.{missing}', '-p', 'npm');
+				expect(missing.stderr).toContain('"missing" is not exported');
+				const unknownFlag = await run('bundle', '.{a}', '--exports', 'a', '-p', 'npm');
+				expect(unknownFlag.stderr).toContain('Unknown flag');
+				const files = ['README.md', 'guide.md'];
+				const read = () => Promise.all(files.map(file => fsp.readFile(`${fixture.path}/${file}`, 'utf8')));
+				const missingFiles = await run('markdown');
+				expect('exitCode' in missingFiles).toBe(true);
+				const stale = await run('markdown', ...files, '--check');
+				expect(stale.stderr).toContain('Stale measurements in README.md, guide.md');
+				expect(await read()).toEqual([source, guide]);
+				const update = await run('markdown', ...files);
+				expect('exitCode' in update).toBe(false);
+				expect(await read()).toEqual([source, guide].map(text => text.replaceAll('?', `${result.size} B`)));
+				const check = await run('markdown', ...files, '--check');
+				expect('exitCode' in check).toBe(false);
+			}, 30_000);
+
+			test('bundles multiple local packages in one query, resolving names from their own manifests', async () => {
+				await using fixture = await createFixture({
+					// Named so argument order (root, then pkg) is the reverse of
+					// alphabetical name order (aaa-pkg, then zzz-root): a correct
+					// mapping can't rely on dependency insertion/sort order.
+					'package.json': definePackageJson({
+						name: 'zzz-root',
+						version: '1.0.0',
+					}),
+					'index.js': 'export const rootValue = 1; export default 42;',
+					'pkg/package.json': definePackageJson({
+						name: 'aaa-pkg',
+						version: '1.0.0',
+					}),
+					'pkg/index.js': 'export const pkgValue = 2; export default 43;',
+				});
+				const run = (...args: string[]) => pkgSizeCli(fixture.path, args);
+				const result = await run('bundle', '.{rootValue}', './pkg{pkgValue}', '-p', 'npm', '--json');
+				const json = JSON.parse(result.stdout);
+				expect(json.entries).toEqual(
+					expect.arrayContaining([
+						{
+							entry: 'zzz-root',
+							exports: ['rootValue'],
+						},
+						{
+							entry: 'aaa-pkg',
+							exports: ['pkgValue'],
+						},
+					]),
+				);
+				expect(json.entries).toHaveLength(2);
+				const whole = await run('bundle', 'file:.', './pkg', '-p', 'npm', '--json');
+				const explicit = await run('bundle', '.{default,rootValue}', './pkg{default,pkgValue}', '-p', 'npm', '--json');
+				expect(JSON.parse(whole.stdout)).toEqual(JSON.parse(explicit.stdout));
+			}, 30_000);
+
+			test('repeated selections for the same subpath merge, and a whole selection wins', async () => {
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'merge-test',
+						version: '1.0.0',
+					}),
+					'index.js': 'export const a = 1; export const b = 2;',
+				});
+				const run = (...args: string[]) => pkgSizeCli(fixture.path, args);
+				const merged = await run('bundle', '.{a}', '.{b}', '-p', 'npm', '--json');
+				const mergedJson = JSON.parse(merged.stdout);
+				expect(mergedJson.exports.sort()).toEqual(['a', 'b']);
+				const wholeWins = await run('bundle', '.{a}', '.', '-p', 'npm', '--json');
+				const wholeJson = JSON.parse(wholeWins.stdout);
+				expect(wholeJson.exports.sort()).toEqual(['a', 'b']);
+			}, 30_000);
+
+			test('rejects malformed, conflicting, and empty bundle selectors', async () => {
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'error-test',
+						version: '1.0.0',
+					}),
+					'index.js': 'export const a = 1;',
+				});
+				const run = (...args: string[]) => pkgSizeCli(fixture.path, ['bundle', ...args, '-p', 'npm']);
+				const emptyBraces = await run('date-fns{}');
+				expect(emptyBraces.stderr).toContain('Malformed bundle selector');
+				const trailingComma = await run('date-fns{a,}');
+				expect(trailingComma.stderr).toContain('Malformed bundle selector');
+				const emptyModule = await run('{a}');
+				expect(emptyModule.stderr).toContain('Malformed bundle selector');
+				const emptySelector = await run('');
+				expect(emptySelector.stderr).toContain('Empty bundle selector');
+				const conflictingVersions = await run('date-fns@4.1.0{format}', 'date-fns@4.2.0{parse}');
+				expect(conflictingVersions.stderr).toContain('Conflicting versions for date-fns');
+			});
+
+			test('Markdown bundle marker shares the CLI selector parser', async () => {
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'markdown-test',
+						version: '1.0.0',
+					}),
+					'index.js': 'export const a = 1;',
+					'sub/package.json': '{}',
+					'sub/index.js': 'export const b = 2;',
+					'README.md': 'Size: <!-- pkg-size bundle .{a} .//sub{b} -p npm -->?<!-- /pkg-size -->',
+					'malformed.md': 'Size: <!-- pkg-size bundle .{} -p npm -->?<!-- /pkg-size -->',
+					'rejected-flag.md': 'Size: <!-- pkg-size bundle .{a} --subpath ./sub -p npm -->?<!-- /pkg-size -->',
+					'wrong-operation-flag.md': 'Size: <!-- pkg-size install . --size gzip -->?<!-- /pkg-size -->',
+				});
+				const run = (...args: string[]) => pkgSizeCli(fixture.path, args);
+				const cli = await run('bundle', '.{a}', './/sub{b}', '-p', 'npm', '--json');
+				const { size: cliSize, sizeGzip } = JSON.parse(cli.stdout);
+				const compressed = await run('bundle', '.{a}', './/sub{b}', '-p', 'npm', '--size', 'brotli', '--json');
+				const brotli = JSON.parse(compressed.stdout);
+				expect(brotli.sizeBrotli).toBeGreaterThan(0);
+				expect(brotli).not.toHaveProperty('sizeGzip');
+				const marker = (size: string, value = '?') => `<!-- pkg-size bundle .{a} .//sub{b} -p npm --size ${size} -->${value}<!-- /pkg-size -->`;
+				await fsp.writeFile(`${fixture.path}/sizes.md`, `${marker('gzip')} ${marker('brotli')}`);
+				await run('markdown', 'README.md', 'sizes.md');
+				expect(await fsp.readFile(`${fixture.path}/sizes.md`, 'utf8')).toBe(`${marker('gzip', `${sizeGzip} B`)} ${marker('brotli', `${brotli.sizeBrotli} B`)}`);
+				expect(await fsp.readFile(`${fixture.path}/README.md`, 'utf8')).toBe(`Size: <!-- pkg-size bundle .{a} .//sub{b} -p npm -->${cliSize} B<!-- /pkg-size -->`);
+				const malformed = await run('markdown', 'malformed.md');
+				expect(malformed.stderr).toContain('Malformed bundle selector');
+				const rejectedFlag = await run('markdown', 'rejected-flag.md');
+				expect(rejectedFlag.stderr).toContain("Unknown option '--subpath'");
+				const wrongOperationFlag = await run('markdown', 'wrong-operation-flag.md');
+				expect(wrongOperationFlag.stderr).toContain('Unexpected option for install: --size');
+			}, 30_000);
+
+			test('Markdown counts nested and scoped packages but skips package manager metadata', async () => {
+				await using fixture = await createFixture({
+					'node_modules/@scope/a/index.js': 'abc',
+					'node_modules/@scope/a/node_modules/b/index.js': 'de',
+					'node_modules/.pnpm/c@1/node_modules/c/index.js': 'fg',
+					'node_modules/.modules.yaml': 'ignored',
+					'node_modules/@scope/a/node_modules/.bin/b': 'ignored',
+					'sizes.md': '<!-- pkg-size analyze . -->?<!-- /pkg-size -->',
+				});
+				await pkgSizeCli(fixture.path, ['markdown', 'sizes.md']);
+				expect(await fsp.readFile(`${fixture.path}/sizes.md`, 'utf8')).toBe('<!-- pkg-size analyze . -->7 B<!-- /pkg-size -->');
+			});
+
+			test('Markdown keeps tarball and file totals distinct across files', async () => {
+				const marker = (options: string, value = '?') => `<!-- pkg-size publish ./pkg${options} -->${value}<!-- /pkg-size -->`;
+				const manifest = definePackageJson({
+					name: 'sample',
+					version: '1.0.0',
+				});
+				const source = 'export default 1;';
+				await using fixture = await createFixture({
+					'pkg/package.json': manifest,
+					'pkg/index.js': source,
+					'sizes.md': `${marker('')} ${marker(' --size raw')}`,
+					'gzip.md': marker(' --size gzip'),
+				});
+				const publish = await pkgSizeCli(fixture.path, ['publish', './pkg', '--size', 'gzip', '--json']);
+				const { files, tarballSize } = JSON.parse(publish.stdout);
+				const total = files[0].sizeGzip + files[1].sizeGzip;
+				await pkgSizeCli(fixture.path, ['markdown', 'sizes.md', 'gzip.md']);
+				expect(await fsp.readFile(`${fixture.path}/sizes.md`, 'utf8')).toBe(`${marker('', `${tarballSize} B`)} ${marker(' --size raw', `${manifest.length + source.length} B`)}`);
+				expect(await fsp.readFile(`${fixture.path}/gzip.md`, 'utf8')).toBe(marker(' --size gzip', `${total} B`));
+			});
+
+			test('install . measures only published files without lifecycle scripts', async () => {
+				const manifest = definePackageJson({
+					name: 'local-test',
+					version: '1.0.0',
+					files: ['index.js'],
+					scripts: {
+						prepack: 'exit 1',
+						prepare: 'exit 1',
+						postinstall: 'exit 1',
+					},
+				});
+				await using fixture = await createFixture({
+					'package.json': manifest,
+					'index.js': 'export default 1',
+					'ignored.txt': 'not published',
+				});
+				const result = await pkgSizeCli(fixture.path, ['install', '.', '-p', 'npm', '--json']);
+				expect('exitCode' in result).toBe(false);
+				expect(JSON.parse(result.stdout).totalSize).toBe(Buffer.byteLength(manifest) + 16);
+			}, 30_000);
+
 			test('shows help with --help', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -116,7 +405,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 			});
 		});
 
-		describe('Error handling', ({ test }) => {
+		describe('Error handling', () => {
 			test('invalid --sort-by property', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -130,7 +419,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid sort property: "invalid". Must be: name, version, size, license, author, dependencySize, dependencyCount, level');
+					expect(result.stderr).toBe('Error: Flag "--sort-by": Invalid sort property: "invalid". Must be: name, version, size, license, author, dependencySize, dependencyCount, level');
 				}
 			});
 
@@ -147,7 +436,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid sort direction: "up". Must be: asc, desc');
+					expect(result.stderr).toBe('Error: Flag "--sort-by": Invalid sort direction: "up". Must be: asc, desc');
 				}
 			});
 
@@ -164,7 +453,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid group: "invalid". Must be: scope, license, author, level');
+					expect(result.stderr).toBe('Error: Flag "--group-by": Invalid group: "invalid". Must be: scope, license, author, level');
 				}
 			});
 
@@ -181,7 +470,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid size type: "invalid". Must be: raw, gzip, or brotli');
+					expect(result.stderr).toBe('Error: Flag "--size": Invalid size type: "invalid". Must be: raw, gzip, or brotli');
 				}
 			});
 
@@ -198,7 +487,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid sort property: "invalid". Must be: name, size');
+					expect(result.stderr).toBe('Error: Flag "--sort-by": Invalid sort property: "invalid". Must be: name, size');
 				}
 			});
 
@@ -215,12 +504,12 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				expect('exitCode' in result).toBe(true);
 				if ('exitCode' in result) {
 					expect(result.exitCode).toBe(1);
-					expect(result.stderr).toBe('Error: Invalid package manager: "invalid". Must be: npm, pnpm, or yarn');
+					expect(result.stderr).toBe('Error: Flag "--package-manager": Invalid package manager: "invalid". Must be: npm, pnpm, or yarn');
 				}
 			});
 		});
 
-		describe('publish', ({ test }) => {
+		describe('publish', () => {
 			test('outputs package sizes', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -563,7 +852,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 			});
 		});
 
-		describe('install', ({ test }) => {
+		describe('install', () => {
 			test('supports --package-manager flag with npm', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -699,7 +988,10 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				});
 
 				const npmResult = await pkgSizeCli(fixture.path, ['install', 'is-odd', '--package-manager', 'npm', '--json']);
-				const pnpmResult = await pkgSizeCli(fixture.path, ['install', 'is-odd', '--package-manager', 'pnpm', '--json']);
+				const pnpmResult = await pkgSizeCli(fixture.path, ['install', 'is-odd', '--package-manager', 'pnpm', '--json'], undefined, {
+					pnpm_config_virtual_store_type: 'global',
+					pnpm_config_enable_global_virtual_store: 'true',
+				});
 
 				expect('exitCode' in npmResult).toBe(false);
 				expect('exitCode' in pnpmResult).toBe(false);
@@ -1108,7 +1400,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 			}, 30_000);
 		});
 
-		describe('analyze', ({ test }) => {
+		describe('analyze', () => {
 			test('analyzes existing node_modules', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -1613,8 +1905,8 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				// Find the line with the package name
 				const packageLine = lines.find(line => line.includes('test-pkg'));
 				expect(packageLine).toBeDefined();
-				// Package name should not be indented - no "  test-pkg" pattern
-				expect(packageLine).not.toContain('  test-pkg');
+				const header = lines.find(line => line.includes('MIT'))!;
+				expect(stripVTControlCharacters(packageLine!).indexOf('test-pkg')).toBe(stripVTControlCharacters(header).indexOf('MIT'));
 			});
 
 			test('--group-by verbose: packages are indented under group header', async () => {
@@ -1642,10 +1934,8 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				// Find the line with the package name
 				const packageLine = lines.find(line => line.includes('test-pkg'));
 				expect(packageLine).toBeDefined();
-				// In verbose mode, package name should be indented with 2 spaces
-				// The indent appears before ANSI codes: "  \x1b[..."
-				// eslint-disable-next-line no-control-regex
-				expect(packageLine).toMatch(/\s{2}\u001B\[/);
+				const header = lines.find(line => line.includes('MIT'))!;
+				expect(stripVTControlCharacters(packageLine!).indexOf('test-pkg')).toBe(stripVTControlCharacters(header).indexOf('MIT') + 2);
 			});
 
 			test('--group-by default sorts groups by size descending', async () => {
@@ -2122,4 +2412,4 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 			});
 		});
 	});
-});
+};

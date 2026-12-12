@@ -1,170 +1,139 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { fsExists } from '../utils/fs-exists.js';
+import pMap from 'p-map';
+import type { PackageJson } from 'type-fest';
 import type { InstalledPackage } from './types.js';
-import { getNpmNestedPackages } from './strategies/npm-nested.js';
-import { getPnpmPackages } from './strategies/pnpm.js';
-import { getFlatPackages } from './strategies/flat.js';
+import { crawlNodeModulesOnce } from './utils/scanner.js';
+import { getPackageMetadata, readManifest } from './utils/metadata.js';
 
-type DependencyStats = {
-	size: number;
-	count: number;
-};
+const dependencyNames = (manifest: PackageJson) => Object.keys({
+	...manifest.dependencies,
+	...manifest.optionalDependencies,
+	...manifest.peerDependencies,
+});
 
-const packageKey = (name: string, version: string) => `${name}@${version}`;
-
-// Calculate dependency sizes and counts for all packages using path data
-const calculateDependencySizes = (packages: InstalledPackage[]): void => {
-	// Build children map: parent name@version -> child packages
-	const childrenMap = new Map<string, InstalledPackage[]>();
-
-	for (const pkg of packages) {
-		if (pkg.installedBy.length > 0) {
-			// Immediate parent is the last element in installedBy
-			const parent = pkg.installedBy.at(-1)!;
-			const key = packageKey(parent.name, parent.version);
-			if (!childrenMap.has(key)) {
-				childrenMap.set(key, []);
+// A shared package contributes once, to the first shortest path from a root.
+const attributePackages = (
+	roots: Set<InstalledPackage>,
+	children: Map<InstalledPackage, Set<InstalledPackage>>,
+) => {
+	const parents = new Map<InstalledPackage, InstalledPackage>();
+	const queue = [...roots];
+	for (const parent of queue) {
+		for (const child of children.get(parent)!) {
+			if (roots.has(child) || parents.has(child)) {
+				continue;
 			}
-			childrenMap.get(key)!.push(pkg);
+			parents.set(child, parent);
+			child.installedBy = [...parent.installedBy, {
+				name: parent.name,
+				version: parent.version,
+			}];
+			queue.push(child);
 		}
 	}
 
-	// Memoize calculated stats to avoid O(N^2) recalculation
-	const memo = new Map<string, DependencyStats>();
-
-	// Recursively calculate dependency size and count with memoization
-	const calculateStats = (
-		key: string,
-		visited: Set<string>,
-	): DependencyStats => {
-		// Check memo first
-		const cached = memo.get(key);
-		if (cached) {
-			return cached;
-		}
-
-		// Prevent cycles
-		if (visited.has(key)) {
-			return {
-				size: 0,
-				count: 0,
-			};
-		}
-		visited.add(key);
-
-		const children = childrenMap.get(key);
-		if (!children || children.length === 0) {
-			const result = {
-				size: 0,
-				count: 0,
-			};
-			memo.set(key, result);
-			return result;
-		}
-
-		let totalSize = 0;
-		let totalCount = 0;
-		for (const child of children) {
-			totalSize += child.size;
-			totalCount += 1;
-			const childKey = packageKey(child.name, child.version);
-			const childStats = calculateStats(childKey, visited);
-			totalSize += childStats.size;
-			totalCount += childStats.count;
-		}
-
-		const result = {
-			size: totalSize,
-			count: totalCount,
-		};
-		memo.set(key, result);
-		return result;
-	};
-
-	// Set dependencySize and dependencyCount for each package
-	for (const pkg of packages) {
-		const key = packageKey(pkg.name, pkg.version);
-		const stats = calculateStats(key, new Set());
-		pkg.dependencySize = stats.size;
-		pkg.dependencyCount = stats.count;
-	}
-};
-
-// Check if any package has nested node_modules (indicates npm nested install)
-const hasNestedNodeModules = async (nodeModulesPath: string): Promise<boolean> => {
-	const entries = await fsp.readdir(nodeModulesPath, { withFileTypes: true });
-
-	for (const entry of entries) {
-		if (!entry.isDirectory() || entry.name.startsWith('.')) {
-			continue;
-		}
-
-		// Check scoped packages (@scope/name)
-		if (entry.name.startsWith('@')) {
-			const scopePath = path.join(nodeModulesPath, entry.name);
-			const scopedEntries = await fsp.readdir(scopePath, { withFileTypes: true });
-			for (const scopedEntry of scopedEntries) {
-				if (scopedEntry.isDirectory()) {
-					const nestedPath = path.join(scopePath, scopedEntry.name, 'node_modules');
-					if (await fsExists(nestedPath)) {
-						return true;
-					}
-				}
-			}
-		} else {
-			// Check regular packages
-			const nestedPath = path.join(nodeModulesPath, entry.name, 'node_modules');
-			if (await fsExists(nestedPath)) {
-				return true;
-			}
+	for (const child of queue.reverse()) {
+		const parent = parents.get(child);
+		if (parent) {
+			parent.dependencyCount += child.dependencyCount + 1;
+			parent.dependencySize += child.dependencySize + child.size;
 		}
 	}
-
-	return false;
 };
 
 export const getNodeModulesPackages = async (
 	nodeModulesPath: string,
-	packageManager?: string,
-	verbose?: boolean,
 ): Promise<InstalledPackage[]> => {
-	const exists = await fsExists(nodeModulesPath);
-	if (!exists) {
+	const sizes = await crawlNodeModulesOnce(nodeModulesPath);
+	if (sizes.size === 0) {
 		return [];
 	}
+	const directory = await fsp.realpath(nodeModulesPath);
+	const entries = await pMap([...sizes.keys()].sort(), async (key) => {
+		const manifest = await readManifest(path.join(directory, key));
+		const pkg: InstalledPackage = {
+			name: key.split('/node_modules/').at(-1)!,
+			path: `node_modules/${key}`,
+			...sizes.get(key)!,
+			...getPackageMetadata(manifest),
+			installedBy: [],
+			get level() { return pkg.installedBy.length; },
+			dependencySize: 0,
+			dependencyCount: 0,
+		};
+		return {
+			key,
+			pkg,
+			manifest,
+		};
+	}, { concurrency: 32 });
+	const byPath = new Map(entries.map(({ key, pkg }) => [key, pkg]));
+	const children = new Map(entries.map(({ pkg }) => [pkg, new Set<InstalledPackage>()]));
+	const incoming = new Set<InstalledPackage>();
+	const hasStore = entries.some(({ key }) => key.startsWith('.pnpm/'));
 
-	// Derive install directory from node_modules path for lockfile parsing
-	const installDirectory = path.dirname(nodeModulesPath);
+	// Look up package directories without resolving an entry file or executing code.
+	const resolve = async (key: string, name: string) => {
+		if (!/^(?:@[^/\\]+\/)?[^/\\]+$/.test(name) || name.startsWith('.')) {
+			return;
+		}
+		let prefix = key;
+		while (prefix) {
+			const nested = byPath.get(`${prefix}/node_modules/${name}`);
+			if (nested) {
+				return nested;
+			}
+			const separator = prefix.lastIndexOf('/node_modules/');
+			prefix = separator === -1 ? '' : prefix.slice(0, separator);
+			if (prefix.startsWith('.pnpm/')) {
+				break;
+			}
+		}
+		if (hasStore) {
+			const link = path.join(directory, prefix, prefix ? 'node_modules' : '', name);
+			const target = await fsp.realpath(link).catch(() => undefined);
+			if (target) {
+				return byPath.get(path.relative(directory, target).split(path.sep).join('/'));
+			}
+		}
+		return byPath.get(name);
+	};
 
-	let packages: InstalledPackage[];
-
-	// If package manager is known, use the appropriate strategy
-	if (packageManager === 'npm') {
-		// npm uses flat/hoisted install by default, parse package-lock.json for paths
-		packages = await getFlatPackages(nodeModulesPath, installDirectory, verbose);
-	} else if (packageManager === 'pnpm') {
-		const pnpmPath = path.join(nodeModulesPath, '.pnpm');
-		packages = await getPnpmPackages(pnpmPath);
-	} else {
-		// For yarn or unknown, check filesystem structure
-		const pnpmPath = path.join(nodeModulesPath, '.pnpm');
-		const isPnpm = await fsExists(pnpmPath);
-
-		if (isPnpm) {
-			packages = await getPnpmPackages(pnpmPath);
-		} else {
-			// Check for nested node_modules (npm nested strategy)
-			const hasNested = await hasNestedNodeModules(nodeModulesPath);
-
-			packages = hasNested
-				? await getNpmNestedPackages(nodeModulesPath)
-				: await getFlatPackages(nodeModulesPath, installDirectory, verbose);
+	const root = await readManifest(path.dirname(directory));
+	const roots = new Set<InstalledPackage>();
+	const rootNames = [...dependencyNames(root), ...Object.keys(root.devDependencies ?? {})];
+	// Preserve manifest order for shortest-path ties, regardless of link lookup order.
+	for (const direct of await pMap(rootNames, name => resolve('', name), { concurrency: 32 })) {
+		if (direct) {
+			roots.add(direct);
 		}
 	}
-
-	// Calculate dependency sizes for all packages
-	calculateDependencySizes(packages);
-
-	return packages;
+	const dependencies = await pMap(entries, async ({ key, manifest }) => {
+		const resolved = [];
+		for (const name of dependencyNames(manifest)) {
+			resolved.push(await resolve(key, name));
+		}
+		return resolved;
+	}, { concurrency: 32 });
+	for (const [index, { key, pkg }] of entries.entries()) {
+		const parent = byPath.get(key.slice(0, key.lastIndexOf('/node_modules/')));
+		if (key.includes('/node_modules/') && parent) {
+			children.get(parent)!.add(pkg);
+			incoming.add(pkg);
+		}
+		for (const dependency of dependencies[index]) {
+			if (dependency) {
+				children.get(pkg)!.add(dependency);
+				incoming.add(dependency);
+			}
+		}
+	}
+	for (const { pkg } of entries) {
+		if (!incoming.has(pkg)) {
+			roots.add(pkg);
+		}
+	}
+	attributePackages(roots, children);
+	return [...byPath.values()];
 };

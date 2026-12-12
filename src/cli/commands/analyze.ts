@@ -1,4 +1,4 @@
-import { command } from 'cleye';
+import { cli } from 'cleye';
 import { analyzeNodeModules } from '../../install/analyze-node-modules.js';
 import { GroupByType, groupPackages } from '../../utils/grouping.js';
 import {
@@ -11,8 +11,7 @@ import {
 	renderGroupedPackagesTable,
 } from '../ui/packages-table.js';
 
-export const analyzeCommand = command({
-	name: 'analyze',
+const analyze = () => cli({
 	parameters: ['[path]'],
 	flags: {
 		sortBy: {
@@ -86,3 +85,5 @@ export const analyzeCommand = command({
 
 	renderPackagesTable(data.packages, data.totalSize, { verbose });
 });
+
+export default analyze;

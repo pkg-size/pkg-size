@@ -2,6 +2,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import { finished, pipeline } from 'node:stream/promises';
 import tarFs from 'tar-fs';
 import pMap from 'p-map';
 import globToRegexp from 'glob-to-regexp';
@@ -9,26 +10,23 @@ import type { PackageJson } from 'type-fest';
 import { getPacklist } from '../utils/get-packlist.js';
 import type { FileEntry, PackageSizeResult, PackageSizeOptions } from './types.js';
 
-const getTarballSize = (
+const getTarballSize = async (
 	packagePath: string,
 	entries: string[],
-) => new Promise<number>((resolve, reject) => {
+) => {
 	let totalSize = 0;
 	const packStream = tarFs.pack(packagePath, {
 		// clone array because tar-fs mutates it
 		entries: entries.slice(),
 	});
-	packStream.on('error', reject);
-	packStream
-		.pipe(zlib.createGzip())
-		.on('error', reject)
-		.on('data', (chunk: Buffer) => {
-			totalSize += chunk.length;
-		})
-		.on('end', () => {
-			resolve(totalSize);
-		});
-});
+	const gzip = zlib.createGzip();
+	gzip.on('data', (chunk: Buffer) => {
+		totalSize += chunk.length;
+	});
+	await pipeline(packStream, gzip);
+	await finished(gzip);
+	return totalSize;
+};
 
 const getFileSizes = async ({ sizes, packagePath, filePath }: {
 	sizes: string[];
@@ -42,14 +40,13 @@ const getFileSizes = async ({ sizes, packagePath, filePath }: {
 		sizeBrotli: 0,
 	};
 
-	if (sizes.length === 0) {
+	const needsStream = sizes.includes('gzip') || sizes.includes('brotli');
+	if (!needsStream && !sizes.includes('size')) {
 		return result;
 	}
 
 	const fullFilePath = path.join(packagePath, filePath);
-	const needsStream = sizes.includes('gzip') || sizes.includes('brotli');
-
-	if (sizes.includes('size') && !needsStream) {
+	if (!needsStream) {
 		// Single syscall — no file I/O needed
 		const stats = await fsp.stat(fullFilePath);
 		result.size = stats.size;
@@ -57,48 +54,51 @@ const getFileSizes = async ({ sizes, packagePath, filePath }: {
 	}
 
 	const fileStream = fs.createReadStream(fullFilePath);
-	const calculateSizes = [];
-
+	const compressors = [];
 	if (sizes.includes('size')) {
-		calculateSizes.push(new Promise<void>((resolve, reject) => {
-			let totalSize = 0;
-			fileStream
-				.on('error', reject)
-				.on('data', (chunk) => {
-					totalSize += chunk.length;
-				})
-				.on('end', () => {
-					result.size = totalSize;
-					resolve();
-				});
-		}));
+		fileStream.on('data', (chunk) => {
+			result.size += chunk.length;
+		});
 	}
 
 	if (sizes.includes('gzip')) {
-		calculateSizes.push((async () => {
-			const { getGzipSize } = await import('./compressions/gzip.js');
-			result.sizeGzip = await getGzipSize(fileStream);
-		})());
+		const gzip = zlib.createGzip({ level: 9 });
+		gzip.on('data', (chunk: Buffer) => {
+			result.sizeGzip += chunk.length;
+		});
+		compressors.push(gzip);
 	}
 
 	if (sizes.includes('brotli')) {
-		calculateSizes.push((async () => {
-			const { getBrotliSize } = await import('./compressions/brotli.js');
-			result.sizeBrotli = await getBrotliSize(fileStream);
-		})());
+		const brotli = zlib.createBrotliCompress();
+		brotli.on('data', (chunk: Buffer) => {
+			result.sizeBrotli += chunk.length;
+		});
+		compressors.push(brotli);
 	}
 
-	await Promise.all(calculateSizes);
+	try {
+		await Promise.all([
+			finished(fileStream),
+			...compressors.map(stream => finished(fileStream.pipe(stream))),
+		]);
+	} finally {
+		fileStream.destroy();
+		for (const stream of compressors) {
+			stream.destroy();
+		}
+	}
 
 	return result;
 };
 
 const defaultSizes = ['size', 'gzip'];
 
-export const getPackageSize = async (
+export const measurePackage = async (
 	packagePath: string,
-	options?: PackageSizeOptions,
-): Promise<PackageSizeResult> => {
+	options: PackageSizeOptions,
+	includeTarball: boolean,
+) => {
 	packagePath = path.resolve(packagePath);
 
 	const packageJsonPath = path.join(packagePath, 'package.json');
@@ -112,15 +112,15 @@ export const getPackageSize = async (
 
 	let filesList = await getPacklist(packagePath, packageJson);
 
-	if (options?.ignoreFiles) {
+	if (options.ignoreFiles) {
 		const ignorePattern = globToRegexp(options.ignoreFiles, { extended: true });
 		filesList = filesList.filter(filePath => !ignorePattern.test(filePath));
 	}
 
-	const sizes = options?.sizes ?? defaultSizes;
+	const sizes = options.sizes ?? defaultSizes;
 
 	const [tarballSize, files] = await Promise.all([
-		getTarballSize(packagePath, filesList),
+		includeTarball ? getTarballSize(packagePath, filesList) : undefined,
 		pMap(
 			filesList,
 			filePath => getFileSizes({
@@ -137,5 +137,16 @@ export const getPackageSize = async (
 		tarballSize,
 		files,
 		privatePackage: Boolean(packageJson.private),
+	};
+};
+
+export const getPackageSize = async (
+	packagePath: string,
+	options: PackageSizeOptions = {},
+): Promise<PackageSizeResult> => {
+	const result = await measurePackage(packagePath, options, true);
+	return {
+		...result,
+		tarballSize: result.tarballSize!,
 	};
 };

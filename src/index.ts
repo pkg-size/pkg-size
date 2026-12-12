@@ -1,3 +1,5 @@
+export { getBundleSize, getExports, type BundleOptions } from './bundle/index.js';
+
 // Local package size analysis
 export { getPackageSize } from './local/index.js';
 export type {

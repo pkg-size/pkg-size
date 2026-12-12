@@ -1,27 +1,11 @@
-import { command } from 'cleye';
+import { cli } from 'cleye';
 import { underline, yellow, bold } from 'ansis';
-import { getPackageSize } from '../../local/index.js';
+import { measurePublish } from '../measure-publish.js';
+import { SizeTypeValidator, type SizeType } from '../flags.js';
 import type { FileEntry } from '../../local/types.js';
 import { amberEarth, orange } from '../ui/colors.js';
 import { formatSize } from '../ui/format.js';
 import { printRows } from '../ui/table.js';
-
-const sizeTypes = ['raw', 'gzip', 'brotli'] as const;
-
-type SizeType = typeof sizeTypes[number];
-
-const SizeTypeValidator = (value: string): SizeType => {
-	if (!sizeTypes.includes(value as SizeType)) {
-		throw new Error(`Invalid size type: "${value}". Must be: raw, gzip, or brotli`);
-	}
-	return value as SizeType;
-};
-
-const sizeTypeToProperty: Record<SizeType, keyof FileEntry> = {
-	raw: 'size',
-	gzip: 'sizeGzip',
-	brotli: 'sizeBrotli',
-};
 
 const sortByOptions = ['name', 'size'] as const;
 
@@ -49,18 +33,7 @@ const compareFiles = (sortBy: keyof FileEntry) => (a: FileEntry, b: FileEntry) =
 	return 0;
 };
 
-const getSortProperty = (
-	sortBy: SortByOption,
-	sizeType: SizeType,
-): keyof FileEntry => {
-	if (sortBy === 'size') {
-		return sizeTypeToProperty[sizeType];
-	}
-	return 'path';
-};
-
-export const publishCommand = command({
-	name: 'publish',
+const publish = () => cli({
 	parameters: ['[path]'],
 	flags: {
 		size: {
@@ -72,12 +45,12 @@ export const publishCommand = command({
 			type: SortByValidator,
 			alias: 's',
 			description: 'Sort list by (name, size)',
-			default: 'size',
+			default: 'size' as const,
 		},
 		ignoreFiles: {
 			type: String,
 			alias: 'i',
-			description: 'Glob to ignore files from list. Total size will still include them.',
+			description: 'Exclude matching files from the list, total and tarball estimate.',
 		},
 		json: {
 			type: Boolean,
@@ -98,10 +71,9 @@ export const publishCommand = command({
 	const { sortBy, ignoreFiles, json } = argv.flags;
 	const size = argv.flags.size as SizeType;
 
-	const distData = await getPackageSize(packagePath, {
-		sizes: size === 'raw' ? ['size'] : [size],
-		ignoreFiles,
-	});
+	const {
+		distData, sizeProperty, totalSize,
+	} = await measurePublish(packagePath, size, ignoreFiles);
 
 	if (json) {
 		console.log(JSON.stringify(distData));
@@ -114,16 +86,8 @@ export const publishCommand = command({
 		console.log(yellow('Warning: This package is marked private in package.json.'));
 	}
 
-	const sizeProperty = sizeTypeToProperty[size];
-
-	const sortProperty = getSortProperty(sortBy, size);
+	const sortProperty = sortBy === 'size' ? sizeProperty : 'path';
 	distData.files.sort(compareFiles(sortProperty));
-
-	// Calculate total
-	let totalSize = 0;
-	for (const file of distData.files) {
-		totalSize += file[sizeProperty] as number;
-	}
 
 	// Header with total size and file count (like install/analyze)
 	const fileCount = distData.files.length;
@@ -139,7 +103,7 @@ export const publishCommand = command({
 			],
 			['', ''],
 			...distData.files.map(file => [
-				formatSize(file[sizeProperty] as number),
+				formatSize(file[sizeProperty]),
 				orange(file.path),
 			]),
 			['', ''],
@@ -151,3 +115,5 @@ export const publishCommand = command({
 		{ align: ['right', 'left'] },
 	);
 });
+
+export default publish;

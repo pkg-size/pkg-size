@@ -11,7 +11,7 @@
 		"npm"
 	],
 	"license": "MIT",
-	"repository": "privatenumber/pkg-size",
+	"repository": "pkg-size/pkg-size",
 	"funding": "https://github.com/privatenumber/pkg-size?sponsor=1",
 	"author": {
 		"name": "Hiroki Osame",
@@ -20,60 +20,54 @@
 	"files": [
 		"dist"
 	],
-	"bin": "dist/cli/index.js",
-	"main": "dist/index.js",
+	"type": "module",
+	"bin": "dist/cli/index.mjs",
 	"exports": {
-		".": {
-			"require": {
-				"types": "./dist/index.d.cts",
-				"default": "./dist/index.cjs"
-			},
-			"import": {
-				"types": "./dist/index.d.mts",
-				"default": "./dist/index.mjs"
-			}
-		}
+		"types": "./dist/index.d.mts",
+		"default": "./dist/index.mjs"
 	},
-	"packageManager": "pnpm@10.24.0",
+	"packageManager": "pnpm@12.29.0",
 	"scripts": {
-		"build": "pkgroll --export-condition=node --minify --clean-dist",
+		"build": "pkgroll --target=node22.22.2 --export-condition=node --minify --clean-dist",
+		"cli": "tsx src/cli/index.ts",
 		"lint": "lintroll --cache",
-		"test": "tsx tests",
+		"test": "tsx tests/index.ts",
 		"type-check": "tsc",
 		"prepack": "pnpm build && clean-pkg-json"
 	},
 	"engines": {
-		"node": ">=20.19.0"
+		"node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+	},
+	"dependencies": {
+		"gfm-comments": "^1.0.0",
+		"pkg-entry-points": "^1.1.2",
+		"rolldown": "1.5.0"
 	},
 	"devDependencies": {
 		"@types/byte-size": "^8.1.2",
 		"@types/glob-to-regexp": "^0.4.1",
-		"@types/npm-packlist": "^7.0.3",
+		"@types/node": "^26.6.12",
 		"@types/parse-author": "^2.0.3",
-		"@types/tar": "^6.1.13",
 		"@types/tar-fs": "^2.0.4",
-		"ansis": "^4.2.0",
-		"brotli-size": "^4.0.0",
-		"byte-size": "^9.0.1",
-		"clean-pkg-json": "^1.3.0",
-		"cleye": "^2.2.0",
+		"ansis": "^4.5.0",
+		"byte-size": "^9.0.2",
+		"clean-pkg-json": "^2.1.0",
+		"cleye": "3.0.0-beta.2",
 		"fdir": "^6.5.0",
-		"fs-fixture": "^2.11.0",
-		"get-node": "^14.2.1",
+		"fs-fixture": "^2.16.2",
 		"glob-to-regexp": "^0.4.1",
-		"gzip-size": "^7.0.0",
-		"lintroll": "^1.25.0",
-		"manten": "^1.9.0",
-		"nano-spawn": "^2.0.0",
-		"npm-packlist": "^10.0.3",
-		"p-map": "^7.0.4",
+		"lintroll": "^1.35.0",
+		"manten": "^2.0.2",
+		"nano-spawn": "^3.0.0",
+		"npm-packlist": "^11.3.2",
+		"p-map": "^7.1.2",
 		"parse-author": "^2.0.0",
-		"parse-lock-files": "^0.1.0",
-		"pkgroll": "^2.21.4",
-		"tar-fs": "^3.1.1",
+		"pkgroll": "^2.29.1",
+		"tar-fs": "^3.1.4",
 		"terminal-link": "^5.0.0",
-		"tsx": "^4.21.0",
-		"type-fest": "^5.3.0",
-		"typescript": "^5.9.3"
+		"tsx": "^4.23.15",
+		"type-fest": "^6.0.3",
+		"typescript": "npm:@typescript/typescript6@^6.0.2",
+		"typescript7": "npm:typescript@^7.0.2"
 	}
 }

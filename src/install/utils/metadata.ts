@@ -1,7 +1,6 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { PackageJson } from 'type-fest';
-import { fsExists } from '../../utils/fs-exists.js';
 import { parseAuthor, type ParsedAuthor } from '../../utils/parse-author.js';
 
 export type PackageMetadata = {
@@ -120,27 +119,23 @@ const normalizeFunding = (
 	return undefined;
 };
 
-export const getPackageMetadata = async (
+export const readManifest = async (
 	packageDirectory: string,
-): Promise<PackageMetadata> => {
+): Promise<PackageJson> => {
 	const packageJsonPath = path.join(packageDirectory, 'package.json');
-	const exists = await fsExists(packageJsonPath);
-	if (!exists) {
-		return { version: '' };
-	}
-
 	try {
 		const content = await fsp.readFile(packageJsonPath, 'utf8');
-		const packageJson = JSON.parse(content) as PackageJson;
-		return {
-			version: packageJson.version ?? '',
-			license: normalizeLicense(packageJson.license, packageJson.licenses),
-			author: normalizeAuthor(packageJson.author),
-			repository: normalizeRepository(packageJson.repository),
-			homepage: packageJson.homepage,
-			funding: normalizeFunding(packageJson.funding),
-		};
+		return JSON.parse(content) ?? {};
 	} catch {
-		return { version: '' };
+		return {};
 	}
 };
+
+export const getPackageMetadata = (packageJson: PackageJson): PackageMetadata => ({
+	version: packageJson.version ?? '',
+	license: normalizeLicense(packageJson.license, packageJson.licenses),
+	author: normalizeAuthor(packageJson.author),
+	repository: normalizeRepository(packageJson.repository),
+	homepage: packageJson.homepage,
+	funding: normalizeFunding(packageJson.funding),
+});

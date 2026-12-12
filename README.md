@@ -15,11 +15,15 @@
 Command-line tool to:
 - Analyze the publish size of your npm package (what gets uploaded to npm)
 - Measure the install size of any npm packages (including all dependencies)
+- Compare browser bundle sizes for combinations of exports
+- Update measurements in Markdown and check them in CI
 - Analyze your existing `node_modules` directory
 
 <sub>Support this project by ⭐️ starring and sharing it. [Follow me](https://github.com/privatenumber) to see what other cool projects I'm working on! ❤️</sub>
 
 ## 🚦 Quick Usage
+
+Requires Node.js 22.22.2+ on 22.x, 24.15.0+ on 24.x, or 26 and newer.
 
 ### Analyze publish size
 
@@ -45,13 +49,18 @@ pkg-size publish --size=brotli # brotli compression
 
 ### Measure install size
 
-Measure the install size of npm packages including all transitive dependencies.
+Measure the combined size of one or more packages and their dependencies in a temporary project. Each installed copy counts once. A shared dependency is attributed to the first shortest dependency chain. `--verbose` changes the display only.
 
-Packages are installed in a temporary directory.
+**Local directory:** Build first. `pkg-size install .` archives the files selected by `pkg-size publish` with the `package.json` on disk. It skips `prepack` and `prepare` and installs with lifecycle scripts disabled.
+
+**Release tarball:** If your release process generates files or rewrites `workspace:` dependencies, run `pkg-size install ./package-1.0.0.tgz` on the archive it produced. Run this after packing. Calling `pack` from `prepack` can trigger the same hook again.
+
+`pkg-size` uses your package manager's configured cache. With pnpm, registry-only `bundle` and `exports` queries can reuse linked dependencies across runs through [pnpm's global virtual store](https://pnpm.io/settings/node-modules#virtualstoretype). Queries that measure installed bytes use a project-local layout so the scanner can count the files. This includes Markdown queries that share an installation with an `install` marker.
 
 **Measure install size:**
 ```sh
 pkg-size install lodash                        # single package
+pkg-size install . --json                      # current package
 pkg-size install lodash @babel/core typescript # multiple packages
 ```
 
@@ -68,6 +77,82 @@ pkg-size install lodash react --group-by=license # by license type
 pkg-size install lodash react --group-by=author  # by package author
 pkg-size install lodash react --group-by=level   # by dependency depth (0=direct, 1=transitive, etc.)
 ```
+
+### Measure a browser bundle
+
+```sh
+pkg-size exports date-fns@4.1.0 --json
+pkg-size bundle 'date-fns@4.1.0{format,parse}' --json
+pkg-size bundle 'date-fns@4.1.0{format,parse}' 'date-fns/locale{enUS,ja}'
+pkg-size bundle 'react{useState}' 'react-dom/client{createRoot}'
+pkg-size bundle . -i
+```
+
+Each argument describes one import. Use braces to select exports, including `{default}`, or omit them to measure the whole entry. `bundle` combines all imports into one bundle so shared code counts once. Repeated selections merge, and a whole entry includes all its exports. A version on one import applies to all imports from that package. Conflicting versions are an error.
+
+**Quote arguments with braces in the shell.** Bash and zsh expand `date-fns{format,parse}` into two different package names before `pkg-size` runs.
+
+For local packages, use `//` between the directory and its exported subpath. For example, `pkg-size bundle '.{format}' './/locale{ja}'` imports from the current package and its `./locale` entry. `./locale` alone refers to a package directory.
+
+`bundle` and `exports` default to the current package. Both use Rolldown's browser import conditions and always leave Node.js built-ins like `fs` and `node:path` external. The size includes the emitted imports, but no polyfills. A successful measurement doesn't guarantee the package runs in a browser. Other unresolved imports fail the measurement.
+
+`exports` lists the names Rolldown can discover statically, including `default`. CommonJS packages may expose only `default`. The subpath list expands wildcard patterns against installed files. It can include entries for other environments, so a listed subpath may not bundle for the browser.
+
+`bundle` reports minified and gzip sizes by default. Use `--size brotli` for Brotli instead of gzip, or `--size raw` to skip compression. These options also apply in interactive mode.
+
+JSON always includes `size` (minified bytes). It includes `sizeGzip` or `sizeBrotli` only when calculated. A single entry has `entry` and `exports` fields. Multiple entries put those fields in an `entries` array with one set of totals for the bundle.
+
+`bundle --json` and `getBundleSize()` list external imports in `externalImports`. This sorted list includes static and dynamic imports from the emitted chunks. It can miss dependencies loaded at runtime, such as `createRequire(import.meta.url)('expect')`.
+
+Each record in `modules` describes a package file that Rolldown retained:
+
+- `path`: package name and file path, such as `date-fns/format.js`. Different installed versions can have the same path.
+- `originalSize`: installed file size in bytes.
+- `renderedSize`: UTF-8 bytes after tree shaking, before final minification, excluding Rolldown's file heading.
+- `renderedExports`: export names Rolldown reports for that module.
+
+To estimate a module's share of the rendered package code, divide its `renderedSize` by the sum of all `renderedSize` values. The sum excludes generated runtime code and can differ from `size`. Transforms and formatting also change byte counts, so subtracting `renderedSize` from `originalSize` does not measure dead code. To measure savings, compare `size` or `sizeGzip` for two import selections.
+
+The Node API exposes `getExports(spec, { subpath })` and `getBundleSize(spec, { subpath, exports: ['format', 'parse'] })`. For literal braces in a subpath, use `getBundleSize('pkg', { subpath: './a{b}' })`. The CLI and Markdown reserve braces for export lists.
+
+Pass `sizes: ['gzip', 'brotli']` to `getBundleSize` to measure both formats in one build, or `sizes: []` for minified bytes only.
+
+Run `pkg-size bundle date-fns -i` to explore one package. Each heading shows the import path, how many exports you selected, and their bundle size compared with all exports from that subpath. For example, `date-fns  1 of 250 exports selected  760 B / 71.8 kB`.
+
+The footer measures all selected exports together, with the compressed size underneath. Subpaths can share code, so their individual sizes may not add up to the combined size. While `…` appears beside the total, the previous measurement stays visible.
+
+- Use the arrow keys to move and Space to select or deselect an export.
+- Press `m` to switch between minified (default) and unminified output. The picker rebuilds your selection and recalculates the compressed size.
+- Press Tab or Shift+Tab to jump between subpath headings. Press Enter to expand or collapse a section without changing its selection.
+- Press Space on a heading to select every export in that subpath, including any hidden by a filter. If all are selected, Space clears that subpath.
+- Press `/` to filter subpaths and already loaded exports. Press Esc to clear the filter.
+- Press `q` to print the selected imports and their combined size.
+
+With piped input or output, use space-separated export numbers to toggle selections, `/text` to filter, `/` to clear, `paths` to list subpaths, `cd ./format` or `cd .` to switch entries, and `q` to finish.
+
+### Update Markdown measurements
+
+Put measurements between HTML comments in Markdown. Examples in code spans and code blocks stay unchanged.
+
+```md
+Install: <!-- pkg-size install react react-dom -->?<!-- /pkg-size -->
+Bundle: <!-- pkg-size bundle date-fns@4.1.0{format,parse} date-fns/locale{ja} --size gzip -->?<!-- /pkg-size -->
+```
+
+Pass one or more files to `markdown`. Use `--check` in CI to report all files with stale measurements and exit with a nonzero status without writing.
+
+```sh
+pkg-size markdown README.md docs/sizes.md
+pkg-size markdown README.md docs/sizes.md --check
+```
+
+File paths and package paths are relative to the working directory. Marker arguments are whitespace-separated and do not use a shell. Identical queries run once across all files. `install` and `bundle` markers share an installation when they use the same package manager and package specs in the same order. Markers with the same bundle selectors share one build across compression formats.
+
+Use `install` for installed bytes, `analyze` for an existing project's dependencies, or `bundle` for minified output (`--size gzip` or `--size brotli` for compression). A `publish` marker measures the local tarball. Add `--size raw`, `--size gzip`, or `--size brotli` to sum individual file sizes instead. `publish` markers for the same directory share one file list across all Markdown files. Only a plain `publish` marker requires a tarball.
+
+Pin registry versions to keep the direct packages fixed. The temporary project resolves transitive dependencies independently of your checkout's lockfile. For comparisons, use the same package manager version and platform.
+
+A published README contributes to its own package size, so use a separate file for measurements that must stay independent of the text.
 
 ### Analyze existing node_modules
 
@@ -90,8 +175,11 @@ Display help message
 #### --version
 Display version number
 
-#### --json
-JSON output
+### JSON output
+
+Put `--json` after `publish`, `install`, `analyze`, `bundle` or `exports`. For example, `pkg-size publish --json` measures the current package. Sizes are in bytes.
+
+For `publish`, compare `tarballSize` for the archive or sum the selected field in `files`: `size` by default, `sizeGzip` for `--size gzip`, or `sizeBrotli` for `--size brotli`. Unrequested fields contain `0`. For `install` and `analyze`, compare `totalSize`. Adding each package's `dependencySize` would count shared dependencies more than once.
 
 <details>
 <summary><h3><code>publish</code> options</h3></summary>
@@ -103,7 +191,7 @@ Size type to display. Options: `raw`, `gzip`, or `brotli`. (default: `raw`)
 Sort list by `name` or `size` (default: `size`)
 
 #### -i, --ignore-files \<glob\>
-Glob to ignore files from list. Total size will still include them.
+Exclude matching files from the file list, file size total, and tarball estimate.
 
 <hr>
 </details>
@@ -147,7 +235,11 @@ Group packages by `scope`, `license`, `author`, or `level`. Scoped packages (e.g
 Supports the same options as `analyze`, plus:
 
 #### -p, --package-manager \<manager\>
-Package manager to use. Options: `npm`, `pnpm`, `yarn`. Auto-detected from `npm_config_user_agent` by default.
+Use `-p` or the Node API's `packageManager` option to choose `npm`, `pnpm`, or `yarn`.
+
+By default, `pkg-size` searches from the working directory up to the Git repository root or filesystem root. In each directory, a supported `packageManager` declaration takes precedence over lockfiles. If lockfiles identify different managers or the search finds no match, `pkg-size` uses the invoking manager (`npm_config_user_agent`) or falls back to npm.
+
+`install --json` and `getInstallSize()` report the host platform, architecture and Node.js version. They include `packageManagerVersion` when pnpm records it in the installation metadata. The project's declared version can differ from the executable that ran.
 
 <hr>
 </details>
@@ -250,6 +342,12 @@ type InstallSizeResult = {
     totalSize: number
     installTime: number
     packageManager: string
+    environment: {
+        platform: string
+        architecture: string
+        nodeVersion: string
+        packageManagerVersion?: string
+    }
 }
 
 type InstallSizeOptions = {
@@ -316,9 +414,3 @@ function analyzeNodeModules(
     projectPath: string
 ): Promise<NodeModulesAnalysis>
 ```
-
-
-## 👨‍👩‍👦 Related
-
-### [pkg-size action](https://github.com/pkg-size/action) 
-A GitHub Action to automate package size regression reports on your pull requests—great for size-conscious development.
