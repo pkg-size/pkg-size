@@ -1,14 +1,14 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { testSuite, expect } from 'manten';
+import { describe, test, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
 import { getPackageSize, getInstallSize, analyzeNodeModules } from '../../src/index.js';
 import { detectPackageManager } from '../../src/utils/package-manager.js';
 import { definePackageJson } from '../utils/package-json.js';
 
-export default testSuite(({ describe }) => {
-	describe('API', ({ describe }) => {
-		describe('Local Mode', ({ test }) => {
+export default () => {
+	describe('API', () => {
+		describe('Local Mode', () => {
 			test('returns package size data', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -286,7 +286,7 @@ export default testSuite(({ describe }) => {
 			});
 		});
 
-		describe('Install Mode', ({ test }) => {
+		describe('Install Mode', () => {
 			test('assigns shared dependencies once and keeps direct requests at the root in cycles', async () => {
 				const withDependency = (name: string) => ({
 					'package.json': JSON.stringify({ dependencies: { [name]: '*' } }),
@@ -467,7 +467,7 @@ export default testSuite(({ describe }) => {
 			}, 30_000);
 		});
 
-		describe('Scan Mode', ({ test }) => {
+		describe('Scan Mode', () => {
 			test('returns node_modules analysis', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -1083,4 +1083,4 @@ export default testSuite(({ describe }) => {
 			});
 		});
 	});
-});
+};

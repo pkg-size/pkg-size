@@ -1,13 +1,13 @@
 import fsp from 'node:fs/promises';
 import { stripVTControlCharacters } from 'node:util';
-import { testSuite, expect } from 'manten';
+import { describe, test, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
 import type { PkgSizeCli } from '../utils/pkg-size.js';
 import { definePackageJson } from '../utils/package-json.js';
 
-export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
-	describe('CLI', ({ describe }) => {
-		describe('General', ({ test }) => {
+export default (pkgSizeCli: PkgSizeCli) => {
+	describe('CLI', () => {
+		describe('General', () => {
 			test('bundles selected imports together and checks Markdown without writing', async () => {
 				const marker = '<!-- pkg-size bundle . --exports a,./sub:b -p npm -->';
 				const end = '<!-- /pkg-size -->';
@@ -189,7 +189,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 			});
 		});
 
-		describe('Error handling', ({ test }) => {
+		describe('Error handling', () => {
 			test('invalid --sort-by property', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -293,7 +293,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 			});
 		});
 
-		describe('publish', ({ test }) => {
+		describe('publish', () => {
 			test('outputs package sizes', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -636,7 +636,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 			});
 		});
 
-		describe('install', ({ test }) => {
+		describe('install', () => {
 			test('supports --package-manager flag with npm', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -1181,7 +1181,7 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 			}, 30_000);
 		});
 
-		describe('analyze', ({ test }) => {
+		describe('analyze', () => {
 			test('analyzes existing node_modules', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -2193,4 +2193,4 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 			});
 		});
 	});
-});
+};

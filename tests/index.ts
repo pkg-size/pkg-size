@@ -27,14 +27,12 @@ const nodeVersions = [
 				: await getNode(nodeVersion)
 		);
 
-		await describe(`Node ${node.version}`, ({ runTestSuite }) => {
-			const cli = createPkgSizeCli(node.path);
-
-			runTestSuite(apiTests);
-			runTestSuite(cliTests, cli);
-			runTestSuite(packageUtilsTests);
-			runTestSuite(sortingTests);
-			runTestSuite(parseAuthorTests);
+		await describe(`Node ${node.version}`, () => {
+			apiTests();
+			cliTests(createPkgSizeCli(node.path));
+			packageUtilsTests();
+			sortingTests();
+			parseAuthorTests();
 		});
 	}
 })();
