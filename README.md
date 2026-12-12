@@ -23,6 +23,8 @@ Command-line tool to:
 
 ## 🚦 Quick Usage
 
+Requires Node.js 22.22.2+ on 22.x, 24.15.0+ on 24.x, or 26 and newer.
+
 ### Analyze publish size
 
 Curious how big your package is when published?

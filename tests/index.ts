@@ -11,7 +11,7 @@ const nodeVersions = [
 	process.version,
 	...(
 		process.env.CI
-			? ['20.19.0']
+			? ['22.22.2', '24.15.0']
 			: []
 	),
 ];

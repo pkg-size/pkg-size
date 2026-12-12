@@ -17,7 +17,7 @@ export const createPkgSizeCli = (
 	input?: string,
 ) => spawn(nodePath, [cliPath, ...args], {
 	cwd,
-	stdin: input === undefined ? undefined : { string: input },
+	input,
 	env: {
 		PATH: process.env.PATH,
 	},
