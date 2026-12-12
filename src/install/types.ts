@@ -38,12 +38,18 @@ export type NodeModulesAnalysis = {
 export type InstallSizeResult = NodeModulesAnalysis & {
 	installTime: number;
 	packageManager: string;
+	environment: {
+		platform: string;
+		architecture: string;
+		nodeVersion: string;
+		packageManagerVersion?: string;
+	};
 };
 
 export type InstallSizeOptions = {
 
 	/**
-	 * Package manager to use. Auto-detected from npm_config_user_agent by default.
+	 * Defaults to the project declaration or lockfile, then the invoking manager, then npm.
 	 * Available: 'npm', 'pnpm', 'yarn'
 	 */
 	packageManager?: string;

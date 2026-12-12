@@ -235,7 +235,11 @@ Group packages by `scope`, `license`, `author`, or `level`. Scoped packages (e.g
 Supports the same options as `analyze`, plus:
 
 #### -p, --package-manager \<manager\>
-Package manager to use. Options: `npm`, `pnpm`, `yarn`. Auto-detected from `npm_config_user_agent` by default.
+Use `-p` or the Node API's `packageManager` option to choose `npm`, `pnpm`, or `yarn`.
+
+By default, `pkg-size` searches from the working directory up to the Git repository root or filesystem root. In each directory, a supported `packageManager` declaration takes precedence over lockfiles. If lockfiles identify different managers or the search finds no match, `pkg-size` uses the invoking manager (`npm_config_user_agent`) or falls back to npm.
+
+`install --json` and `getInstallSize()` report the host platform, architecture and Node.js version. They include `packageManagerVersion` when pnpm records it in the installation metadata. The project's declared version can differ from the executable that ran.
 
 <hr>
 </details>
@@ -338,6 +342,12 @@ type InstallSizeResult = {
     totalSize: number
     installTime: number
     packageManager: string
+    environment: {
+        platform: string
+        architecture: string
+        nodeVersion: string
+        packageManagerVersion?: string
+    }
 }
 
 type InstallSizeOptions = {

@@ -1,5 +1,6 @@
 import { describe } from 'manten';
 import apiTests from './specs/api.js';
+import packageManagerTests from './specs/package-manager.js';
 import cliTests from './specs/cli.js';
 import packageUtilsTests from './specs/package-utils.js';
 import sortingTests from './specs/sorting.js';
@@ -8,6 +9,7 @@ import bundlePickerTests from './specs/bundle-picker.js';
 
 await describe(`Node ${process.version}`, () => {
 	apiTests();
+	packageManagerTests();
 	cliTests();
 	packageUtilsTests();
 	sortingTests();

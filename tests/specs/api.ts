@@ -6,7 +6,6 @@ import { createFixture } from 'fs-fixture';
 import {
 	getBundleSize, getPackageSize, getInstallSize, analyzeNodeModules,
 } from '../../src/index.js';
-import { detectPackageManager } from '../../src/utils/package-manager.js';
 import { definePackageJson } from '../utils/package-json.js';
 
 export default () => {
@@ -427,43 +426,6 @@ export default () => {
 				const packageNames = result.packages.map(pkg => pkg.name);
 				expect(packageNames).toContain('is-odd');
 				expect(packageNames).toContain('is-even');
-			});
-
-			test('detectPackageManager returns npm by default', () => {
-				const originalAgent = process.env.npm_config_user_agent;
-				delete process.env.npm_config_user_agent;
-
-				expect(detectPackageManager()).toBe('npm');
-
-				if (originalAgent !== undefined) {
-					process.env.npm_config_user_agent = originalAgent;
-				}
-			});
-
-			test('detectPackageManager detects pnpm', () => {
-				const originalAgent = process.env.npm_config_user_agent;
-				process.env.npm_config_user_agent = 'pnpm/10.24.0 npm/? node/v22.0.0';
-
-				expect(detectPackageManager()).toBe('pnpm');
-
-				if (originalAgent === undefined) {
-					delete process.env.npm_config_user_agent;
-				} else {
-					process.env.npm_config_user_agent = originalAgent;
-				}
-			});
-
-			test('detectPackageManager detects yarn', () => {
-				const originalAgent = process.env.npm_config_user_agent;
-				process.env.npm_config_user_agent = 'yarn/4.0.0 npm/? node/v22.0.0';
-
-				expect(detectPackageManager()).toBe('yarn');
-
-				if (originalAgent === undefined) {
-					delete process.env.npm_config_user_agent;
-				} else {
-					process.env.npm_config_user_agent = originalAgent;
-				}
 			});
 
 			test('npm returns transitive dependency paths', async () => {
