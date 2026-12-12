@@ -62,7 +62,6 @@
 		"cleye": "3.0.0-beta.2",
 		"fdir": "^6.5.0",
 		"fs-fixture": "^2.16.2",
-		"get-node": "^15.0.4",
 		"glob-to-regexp": "^0.4.1",
 		"gzip-size": "^7.0.0",
 		"lintroll": "^1.35.0",

@@ -1,28 +1,54 @@
-name: Test
+name: CI
 on:
   push:
-    branches: [develop]
+    branches: [develop, master, next, next-major, beta, alpha]
   pull_request:
     branches: [develop, master, next, next-major, beta, alpha]
+
+permissions:
+  contents: read
+
 jobs:
   test:
-    name: Test
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22.22.2, 24.15.0, 26.15.0]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - &install
+          uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+          with:
+            run_install: true
+      - run: pnpm build
+      - run: pnpm test
+      - if: strategy.job-index == 0
+        run: pnpm type-check
+      - if: strategy.job-index == 0
+        run: pnpm lint
+
+  release:
+    if: github.event_name == 'push' && github.ref != 'refs/heads/develop'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-      - name: Setup pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          run_install: true
-      - name: Build
-        run: pnpm build
-      - name: Test
-        run: pnpm t
-      - name: Lint
-        run: pnpm lint
+      - *install
+      - run: npx --yes semantic-release@26.0.2
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

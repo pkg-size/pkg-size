@@ -2,10 +2,10 @@ import fsp from 'node:fs/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { describe, test, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
-import type { PkgSizeCli } from '../utils/pkg-size.js';
+import { pkgSizeCli } from '../utils/pkg-size.js';
 import { definePackageJson } from '../utils/package-json.js';
 
-export default (pkgSizeCli: PkgSizeCli) => {
+export default () => {
 	describe('CLI', () => {
 		describe('General', () => {
 			test('bundles selected imports together and checks Markdown without writing', async () => {
