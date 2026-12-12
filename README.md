@@ -361,9 +361,3 @@ function analyzeNodeModules(
     projectPath: string
 ): Promise<NodeModulesAnalysis>
 ```
-
-
-## 👨‍👩‍👦 Related
-
-### [pkg-size action](https://github.com/pkg-size/action) 
-A GitHub Action to automate package size regression reports on your pull requests—great for size-conscious development.
