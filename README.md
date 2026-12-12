@@ -80,15 +80,23 @@ pkg-size install lodash react --group-by=level   # by dependency depth (0=direct
 
 ```sh
 pkg-size exports date-fns@4.1.0 --json
-pkg-size bundle date-fns@4.1.0 --exports format,parse --json
-pkg-size bundle date-fns@4.1.0 --subpath ./format --exports format
-pkg-size bundle date-fns@4.1.0 --exports ./format:format,./parse:parse
+pkg-size bundle 'date-fns@4.1.0{format,parse}' --json
+pkg-size bundle 'date-fns@4.1.0{format,parse}' 'date-fns/locale{enUS,ja}'
+pkg-size bundle 'react{useState}' 'react-dom/client{createRoot}'
 pkg-size bundle . -i
 ```
 
+Each argument describes one import. Use braces to select exports, including `{default}`, or omit them to measure the whole entry. `bundle` combines all imports into one bundle so shared code counts once. Repeated selections merge, and a whole entry includes all its exports. A version on one import applies to all imports from that package. Conflicting versions are an error.
+
+**Quote arguments with braces in the shell.** Bash and zsh expand `date-fns{format,parse}` into two different package names before `pkg-size` runs.
+
+For local packages, use `//` between the directory and its exported subpath. For example, `pkg-size bundle '.{format}' './/locale{ja}'` imports from the current package and its `./locale` entry. `./locale` alone refers to a package directory.
+
 `bundle` and `exports` default to the current package. They use esbuild's browser import conditions. `exports` lists the names esbuild can discover statically, including `default`. CommonJS packages may expose only `default`. The subpath list expands wildcard patterns against installed files. It can include entries for other environments, so a listed subpath may not bundle for the browser.
 
-Without `--exports`, `bundle` measures the whole entry. With `--exports`, it bundles the selected re-exports together so shared code counts once. JSON reports `size` (minified), `sizeGzip` and `sizeBrotli` in bytes. The Node API exposes `getExports(spec, { subpath })` and `getBundleSize(spec, { subpath, exports: ['format', 'parse'] })`.
+JSON reports `size` (minified), `sizeGzip` and `sizeBrotli` in bytes. A single entry has `entry` and `exports` fields. Multiple entries put those fields in an `entries` array with one set of totals for the bundle.
+
+The Node API exposes `getExports(spec, { subpath })` and `getBundleSize(spec, { subpath, exports: ['format', 'parse'] })`. For literal braces in a subpath, use `getBundleSize('pkg', { subpath: './a{b}' })`. The CLI and Markdown reserve braces for export lists.
 
 In interactive mode, enter export numbers separated by spaces to toggle them. Each change shows the combined sizes and the change in minified bytes. Use `/text` to filter, `/` to list all names, `paths` to list subpaths, `cd ./format` or `cd .` to change entries without losing selections, and `q` to finish.
 
@@ -98,7 +106,7 @@ Put measurements between HTML comments in Markdown. Examples in code spans and c
 
 ```md
 Install: <!-- pkg-size install react react-dom -->?<!-- /pkg-size -->
-Bundle: <!-- pkg-size bundle . --exports format,parse --size gzip -->?<!-- /pkg-size -->
+Bundle: <!-- pkg-size bundle date-fns@4.1.0{format,parse} date-fns/locale{ja} --size gzip -->?<!-- /pkg-size -->
 ```
 
 Pass one or more files to `markdown`. Use `--check` in CI to report all files with stale measurements and exit with a nonzero status without writing.

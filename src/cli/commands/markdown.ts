@@ -2,7 +2,7 @@ import fsp from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { cli } from 'cleye';
 import { findComments } from 'gfm-comments';
-import { getBundleSize } from '../../bundle/index.js';
+import { measureBundleQuery } from '../../bundle/index.js';
 import { getInstallSize } from '../../install/index.js';
 import { analyzeNodeModules } from '../../install/analyze-node-modules.js';
 import { getPackageSize } from '../../local/index.js';
@@ -20,23 +20,24 @@ const measure = async (query: string) => {
 				type: 'string',
 				short: 'p',
 			},
-			exports: { type: 'string' },
-			subpath: { type: 'string' },
 			size: { type: 'string' },
 		},
 	});
+	const allowedOptions: Partial<Record<string, string[]>> = {
+		install: ['package-manager'],
+		bundle: ['package-manager', 'size'],
+		publish: ['size'],
+		analyze: [],
+	};
 	for (const key of Object.keys(values)) {
-		if (operation === 'bundle'
-			|| (operation === 'install' && key === 'package-manager')
-			|| (operation === 'publish' && key === 'size')) {
-			continue;
+		if (!allowedOptions[operation]?.includes(key)) {
+			throw new Error(`Unexpected option for ${operation}: --${key}`);
 		}
-		throw new Error(`Unexpected option for ${operation}: --${key}`);
 	}
 	const manager = values['package-manager'];
 	const packageManager = manager === undefined ? undefined : PackageManagerType(manager);
 	const [spec = '.'] = positionals;
-	if (operation !== 'install' && positionals.length > 1) {
+	if ((operation === 'publish' || operation === 'analyze') && positionals.length > 1) {
 		throw new Error(`Expected one package: ${query}`);
 	}
 	switch (operation) {
@@ -51,10 +52,8 @@ const measure = async (query: string) => {
 			if (!['size', 'gzip', 'brotli'].includes(size)) {
 				throw new Error(`Unknown bundle size: ${size}`);
 			}
-			const result = await getBundleSize(spec, {
+			const result = await measureBundleQuery(positionals.length > 0 ? positionals : ['.'], {
 				packageManager,
-				subpath: values.subpath,
-				exports: values.exports?.split(','),
 			});
 			return size === 'gzip' ? result.sizeGzip : (size === 'brotli' ? result.sizeBrotli : result.size);
 		}

@@ -9,7 +9,7 @@ export default () => {
 	describe('CLI', () => {
 		describe('General', () => {
 			test('bundles selected imports together and checks Markdown without writing', async () => {
-				const marker = '<!-- pkg-size bundle . --exports a,./sub:b -p npm -->';
+				const marker = '<!-- pkg-size bundle .{a} .//sub{b} -p npm -->';
 				const end = '<!-- /pkg-size -->';
 				const example = '```md\n<!-- pkg-size example -->unchanged<!-- /pkg-size -->\n```';
 				const source = `Start ${marker}?${end} and ${marker}?${end}.\n${example}\n`;
@@ -40,17 +40,28 @@ export default () => {
 					exports: ['a', 'default'],
 					subpaths: ['./sub'],
 				});
-				const selected = await run('bundle', '.', '--exports', 'a,./sub:b', '-p', 'npm', '--json');
+				const selected = await run('bundle', '.{a}', './/sub{b}', '-p', 'npm', '--json');
 				const result = JSON.parse(selected.stdout);
+				expect(result.entries).toEqual([
+					{
+						entry: 'local-test',
+						exports: ['a'],
+					},
+					{
+						entry: 'local-test/sub',
+						exports: ['b'],
+					},
+				]);
 				expect(result.size).toBeLessThan(100);
 				expect(result.sizeGzip).toBeGreaterThan(0);
 				expect(result.sizeBrotli).toBeGreaterThan(0);
 				const interactive = await pkgSizeCli(fixture.path, ['bundle', '.', '-i', '-p', 'npm'], '1\ncd ./sub\n1\n1\ncd .\n1\nq\n');
-				expect(interactive.stdout).toContain('.:a, ./sub:b');
-				expect(interactive.stdout).toContain(`${result.size} B minified`);
+				expect(interactive.stdout).toContain(`.:a, ./sub:b\n${result.size} B minified`);
 				expect(interactive.stdout).toContain('No exports selected');
-				const missing = await run('bundle', '.', '--exports', 'missing', '-p', 'npm');
+				const missing = await run('bundle', '.{missing}', '-p', 'npm');
 				expect(missing.stderr).toContain('No matching export');
+				const unknownFlag = await run('bundle', '.{a}', '--exports', 'a', '-p', 'npm');
+				expect(unknownFlag.stderr).toContain('Unknown flag');
 				const files = ['README.md', 'guide.md'];
 				const read = () => Promise.all(files.map(file => fsp.readFile(`${fixture.path}/${file}`, 'utf8')));
 				const missingFiles = await run('markdown');
@@ -63,6 +74,108 @@ export default () => {
 				expect(await read()).toEqual([source, guide].map(text => text.replaceAll('?', `${result.size} B`)));
 				const check = await run('markdown', ...files, '--check');
 				expect('exitCode' in check).toBe(false);
+			}, 30_000);
+
+			test('bundles multiple local packages in one query, resolving names from their own manifests', async () => {
+				await using fixture = await createFixture({
+					// Named so argument order (root, then pkg) is the reverse of
+					// alphabetical name order (aaa-pkg, then zzz-root): a correct
+					// mapping can't rely on dependency insertion/sort order.
+					'package.json': definePackageJson({
+						name: 'zzz-root',
+						version: '1.0.0',
+					}),
+					'index.js': 'export const rootValue = 1; export default 42;',
+					'pkg/package.json': definePackageJson({
+						name: 'aaa-pkg',
+						version: '1.0.0',
+					}),
+					'pkg/index.js': 'export const pkgValue = 2; export default 43;',
+				});
+				const run = (...args: string[]) => pkgSizeCli(fixture.path, args);
+				const result = await run('bundle', '.{rootValue}', './pkg{pkgValue}', '-p', 'npm', '--json');
+				const json = JSON.parse(result.stdout);
+				expect(json.entries).toEqual(
+					expect.arrayContaining([
+						{
+							entry: 'zzz-root',
+							exports: ['rootValue'],
+						},
+						{
+							entry: 'aaa-pkg',
+							exports: ['pkgValue'],
+						},
+					]),
+				);
+				expect(json.entries).toHaveLength(2);
+				const whole = await run('bundle', 'file:.', './pkg', '-p', 'npm', '--json');
+				const explicit = await run('bundle', '.{default,rootValue}', './pkg{default,pkgValue}', '-p', 'npm', '--json');
+				expect(JSON.parse(whole.stdout)).toEqual(JSON.parse(explicit.stdout));
+			}, 30_000);
+
+			test('repeated selections for the same subpath merge, and a whole selection wins', async () => {
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'merge-test',
+						version: '1.0.0',
+					}),
+					'index.js': 'export const a = 1; export const b = 2;',
+				});
+				const run = (...args: string[]) => pkgSizeCli(fixture.path, args);
+				const merged = await run('bundle', '.{a}', '.{b}', '-p', 'npm', '--json');
+				const mergedJson = JSON.parse(merged.stdout);
+				expect(mergedJson.exports.sort()).toEqual(['a', 'b']);
+				const wholeWins = await run('bundle', '.{a}', '.', '-p', 'npm', '--json');
+				const wholeJson = JSON.parse(wholeWins.stdout);
+				expect(wholeJson.exports.sort()).toEqual(['a', 'b']);
+			}, 30_000);
+
+			test('rejects malformed, conflicting, and empty bundle selectors', async () => {
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'error-test',
+						version: '1.0.0',
+					}),
+					'index.js': 'export const a = 1;',
+				});
+				const run = (...args: string[]) => pkgSizeCli(fixture.path, ['bundle', ...args, '-p', 'npm']);
+				const emptyBraces = await run('date-fns{}');
+				expect(emptyBraces.stderr).toContain('Malformed bundle selector');
+				const trailingComma = await run('date-fns{a,}');
+				expect(trailingComma.stderr).toContain('Malformed bundle selector');
+				const emptyModule = await run('{a}');
+				expect(emptyModule.stderr).toContain('Malformed bundle selector');
+				const emptySelector = await run('');
+				expect(emptySelector.stderr).toContain('Empty bundle selector');
+				const conflictingVersions = await run('date-fns@4.1.0{format}', 'date-fns@4.2.0{parse}');
+				expect(conflictingVersions.stderr).toContain('Conflicting versions for date-fns');
+			});
+
+			test('Markdown bundle marker shares the CLI selector parser', async () => {
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'markdown-test',
+						version: '1.0.0',
+					}),
+					'index.js': 'export const a = 1;',
+					'sub/package.json': '{}',
+					'sub/index.js': 'export const b = 2;',
+					'README.md': 'Size: <!-- pkg-size bundle .{a} .//sub{b} -p npm -->?<!-- /pkg-size -->',
+					'malformed.md': 'Size: <!-- pkg-size bundle .{} -p npm -->?<!-- /pkg-size -->',
+					'rejected-flag.md': 'Size: <!-- pkg-size bundle .{a} --subpath ./sub -p npm -->?<!-- /pkg-size -->',
+					'wrong-operation-flag.md': 'Size: <!-- pkg-size install . --size gzip -->?<!-- /pkg-size -->',
+				});
+				const run = (...args: string[]) => pkgSizeCli(fixture.path, args);
+				const cli = await run('bundle', '.{a}', './/sub{b}', '-p', 'npm', '--json');
+				const cliSize = JSON.parse(cli.stdout).size;
+				await run('markdown', 'README.md');
+				expect(await fsp.readFile(`${fixture.path}/README.md`, 'utf8')).toBe(`Size: <!-- pkg-size bundle .{a} .//sub{b} -p npm -->${cliSize} B<!-- /pkg-size -->`);
+				const malformed = await run('markdown', 'malformed.md');
+				expect(malformed.stderr).toContain('Malformed bundle selector');
+				const rejectedFlag = await run('markdown', 'rejected-flag.md');
+				expect(rejectedFlag.stderr).toContain("Unknown option '--subpath'");
+				const wrongOperationFlag = await run('markdown', 'wrong-operation-flag.md');
+				expect(wrongOperationFlag.stderr).toContain('Unexpected option for install: --size');
 			}, 30_000);
 
 			test('Markdown publish --size gzip uses the CLI file total', async () => {

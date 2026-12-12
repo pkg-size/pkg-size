@@ -1,18 +1,22 @@
 import { createInterface } from 'node:readline';
 import { cli } from 'cleye';
 import {
-	getBundleSize, withBundle, type BundleSession,
+	withBundle, measureBundleQuery, type BundleSession, type BundleQueryResult,
 } from '../../bundle/index.js';
+import { parseBundleSelectors, moduleInstallSpec } from '../../bundle/selector.js';
 import { formatSize } from '../ui/format.js';
-import { bundleFlags } from '../flags.js';
+import { packageManagerFlag } from '../flags.js';
 
-const report = ({ size, sizeGzip, sizeBrotli }: Awaited<ReturnType<typeof getBundleSize>>) => (
+const report = ({ size, sizeGzip, sizeBrotli }: Pick<BundleQueryResult, 'size' | 'sizeGzip' | 'sizeBrotli'>) => (
 	`${formatSize(size)} minified, ${formatSize(sizeGzip)} gzip, ${formatSize(sizeBrotli)} Brotli`
 );
 
 const explore = async (session: BundleSession, subpath = '.') => {
 	let current = await session.discover(subpath);
-	const selected = new Set<string>();
+	const selected = new Map<string, {
+		entry: string;
+		exports: string[];
+	}>();
 	let previous = 0;
 	const input = createInterface({
 		input: process.stdin,
@@ -62,16 +66,17 @@ const explore = async (session: BundleSession, subpath = '.') => {
 				for (const number of action.split(/[,\s]+/)) {
 					const name = current.exports[Number(number) - 1];
 					if (name && !selected.delete(`${subpath}:${name}`)) {
-						selected.add(`${subpath}:${name}`);
+						selected.set(`${subpath}:${name}`, {
+							entry: current.entry,
+							exports: [name],
+						});
 					}
 				}
 				const result = selected.size === 0
 					? undefined
-					: await session.measure({
-						exports: [...selected],
-					});
+					: await session.measureImports([...selected.values()]);
 				const size = result?.size ?? 0;
-				console.log([...selected].join(', ') || 'No exports selected');
+				console.log([...selected.keys()].join(', ') || 'No exports selected');
 				console.log(`${result ? report(result) : '0 B'} (${size - previous} B change)`);
 				previous = size;
 			}
@@ -83,12 +88,12 @@ const explore = async (session: BundleSession, subpath = '.') => {
 };
 
 const bundle = () => cli({
-	parameters: ['[spec]'],
+	parameters: ['[selectors...]'],
 	flags: {
-		...bundleFlags,
-		exports: {
-			type: String,
-			description: 'Comma-separated exports, optionally prefixed with subpath:',
+		packageManager: packageManagerFlag,
+		json: {
+			type: Boolean,
+			description: 'JSON output',
 		},
 		interactive: {
 			type: Boolean,
@@ -98,23 +103,31 @@ const bundle = () => cli({
 	},
 	help: { description: 'Measure a minified browser ESM bundle' },
 }, async (argv) => {
-	const spec = argv._.spec ?? '.';
-	const {
-		interactive, json, subpath, packageManager,
-	} = argv.flags;
+	const selectors = argv._.selectors.length > 0 ? argv._.selectors : ['.'];
+	const { interactive, json, packageManager } = argv.flags;
 	if (interactive) {
-		if (json || argv.flags.exports !== undefined) {
-			throw new Error('Use interactive mode without --json or --exports');
+		if (json) {
+			throw new Error('Use interactive mode without --json');
 		}
-		await withBundle(spec, { packageManager }, session => explore(session, subpath));
+		if (selectors.length > 1) {
+			throw new Error('Use interactive mode with a single entry');
+		}
+		const [bundleModule] = parseBundleSelectors(selectors);
+		const [[subpath, selection]] = bundleModule.entries;
+		if (selection) {
+			throw new Error('Use interactive mode without braces');
+		}
+		const installSpec = moduleInstallSpec(bundleModule);
+		await withBundle(installSpec, { packageManager }, session => explore(session, subpath));
 		return;
 	}
-	const result = await getBundleSize(spec, {
-		packageManager,
-		subpath,
-		exports: argv.flags.exports?.split(','),
-	});
-	console.log(json ? JSON.stringify(result) : `${result.entry}: ${report(result)}`);
+	const result = await measureBundleQuery(selectors, { packageManager });
+	if (json) {
+		console.log(JSON.stringify(result));
+	} else {
+		const entry = 'entry' in result ? result.entry : result.entries.map(({ entry: name }) => name).join(', ');
+		console.log(`${entry}: ${report(result)}`);
+	}
 });
 
 export default bundle;
