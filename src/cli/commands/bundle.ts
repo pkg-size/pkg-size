@@ -18,6 +18,12 @@ const explore = async (session: BundleSession, subpath = '.') => {
 		input: process.stdin,
 		output: process.stdout,
 	});
+	const prompt = () => {
+		// Piped input can reach EOF while a measurement is still running.
+		if (process.stdin.isTTY && process.stdin.readable) {
+			input.prompt();
+		}
+	};
 	const show = (filter = '') => {
 		console.log(current.entry);
 		for (const [index, name] of current.exports.entries()) {
@@ -27,7 +33,7 @@ const explore = async (session: BundleSession, subpath = '.') => {
 			}
 		}
 		console.log('Toggle numbers, /filter, paths, cd <subpath>, or q to finish');
-		input.prompt();
+		prompt();
 	};
 	try {
 		show();
@@ -69,7 +75,7 @@ const explore = async (session: BundleSession, subpath = '.') => {
 				console.log(`${result ? report(result) : '0 B'} (${size - previous} B change)`);
 				previous = size;
 			}
-			input.prompt();
+			prompt();
 		}
 	} finally {
 		input.close();
