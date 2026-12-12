@@ -3,6 +3,7 @@ import { cli } from 'cleye';
 import {
 	withBundle, prepareBundleQuery, type BundleSession, type BundleOptions,
 } from '../../bundle/index.js';
+import { getModules } from '../../bundle/modules.js';
 import { withConsumer } from '../../install/consumer.js';
 import { parseBundleSelectors, moduleInstallSpec } from '../../bundle/selector.js';
 import { formatBundleSizes } from '../ui/format.js';
@@ -155,15 +156,18 @@ const bundle = () => cli({
 		return;
 	}
 	const query = await prepareBundleQuery(selectors);
-	const result = await withConsumer(query.specs, { packageManager }, 'bundle', async ({ directory }) => (
-		query.measure(directory, sizes)
-	));
-	if (json) {
-		console.log(JSON.stringify(result));
-	} else {
+	const report = await withConsumer(query.specs, { packageManager }, 'bundle', async ({ directory }) => {
+		const { outputFiles, ...result } = await query.measure(directory, sizes);
+		if (json) {
+			return JSON.stringify({
+				...result,
+				modules: await getModules(outputFiles),
+			});
+		}
 		const entry = 'entry' in result ? result.entry : result.entries.map(({ entry: name }) => name).join(', ');
-		console.log(`${entry}: ${formatBundleSizes(result)}`);
-	}
+		return `${entry}: ${formatBundleSizes(result)}`;
+	});
+	console.log(report);
 });
 
 export default bundle;

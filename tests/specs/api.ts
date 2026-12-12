@@ -3,13 +3,37 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { describe, test, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
-import { getPackageSize, getInstallSize, analyzeNodeModules } from '../../src/index.js';
+import {
+	getBundleSize, getPackageSize, getInstallSize, analyzeNodeModules,
+} from '../../src/index.js';
 import { detectPackageManager } from '../../src/utils/package-manager.js';
 import { definePackageJson } from '../utils/package-json.js';
 
 export default () => {
 	describe('API', () => {
 		describe('Local Mode', () => {
+			test('reports UTF-8 bytes for the retained module before minification', async () => {
+				const source = 'export const a = "あ"; export const b = 2;';
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: '@test/unicode',
+						version: '1.0.0',
+						exports: './index.mjs',
+					}),
+					'index.mjs': source,
+				});
+				const result = await getBundleSize(fixture.path, {
+					packageManager: 'npm',
+					exports: ['a'],
+				});
+				expect(result.modules).toEqual([{
+					path: '@test/unicode/index.mjs',
+					originalSize: Buffer.byteLength(source),
+					renderedSize: Buffer.byteLength('const a = "あ";\n'),
+					renderedExports: ['a'],
+				}]);
+			});
+
 			test('returns package size data', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({

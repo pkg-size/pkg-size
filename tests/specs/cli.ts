@@ -84,11 +84,26 @@ export default () => {
 					},
 				]);
 				expect(result.size).toBeLessThan(100);
+				expect(result.modules).toEqual([
+					{
+						path: 'local-test/index.js',
+						originalSize: Buffer.byteLength(`export default "${'z'.repeat(1000)}"; export const a = 1;`),
+						renderedSize: Buffer.byteLength('const a = 1;\n'),
+						renderedExports: ['a'],
+					},
+					{
+						path: 'local-test/entries/sub.js',
+						originalSize: Buffer.byteLength('export const b = 2;'),
+						renderedSize: Buffer.byteLength('const b = 2;\n'),
+						renderedExports: ['b'],
+					},
+				]);
 				expect(result.sizeGzip).toBeGreaterThan(0);
 				expect(result).not.toHaveProperty('sizeBrotli');
 				const raw = await run('bundle', '.{a}', './/sub{b}', '-p', 'npm', '--size', 'raw', '--json');
 				expect(JSON.parse(raw.stdout)).toEqual({
 					entries: result.entries,
+					modules: result.modules,
 					size: result.size,
 				});
 				const interactive = await pkgSizeCli(fixture.path, ['bundle', '.', '-i', '-p', 'npm', '--size', 'brotli'], '1\ncd ./sub\n1\n1\ncd .\n1\nq\n');

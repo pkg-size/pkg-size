@@ -2,6 +2,23 @@
 
 Computing Brotli only on request is the largest measured opportunity for large bundles. Across 18 successful queries, the median of the per-query medians fell from 346 ms to 203 ms when bypassing Brotli. The two largest bundles accounted for 7.7 seconds of the 9.9 seconds spent in Brotli across the summed medians. For small selections, installation can cost more than compression.
 
+## Module diagnostics
+
+`bundle --json` and `getBundleSize()` collect module data from the measured build. [The collector](../../src/bundle/modules.ts) reads file metadata for retained package modules only, with at most 32 concurrent requests. Text, picker and Markdown measurements skip it.
+
+On 2026-12-13 with Rolldown 1.5.0, a virtual `consumer.mjs` re-exporting `a` from `foo` (`export const a = "あ"; export const b = 2;`) produced `// foo\nconst a = "あ";\n` for `foo` with both `minify: true` and `false`. `renderedLength` was 22, but the string occupied 24 UTF-8 bytes. The [API test](../../tests/specs/api.ts) checks the 17 bytes after removing the path heading. Revisit attribution if Rolldown exposes final per-module output bytes.
+
+Compared [the previous build](https://github.com/pkg-size/pkg-size/commit/a9426dcd701c90c2b9365f2ba043aabdc09152a3) with diagnostics on macOS arm64, Node 26.15.0 and pnpm 12.29.0. Run `/usr/bin/time -l node dist/cli/index.mjs bundle '<selector>' -p pnpm --json` in a fresh process. After one warm-up pair, alternate order for nine pairs. Values are medians before and after, including serialization and stdout capture. Parsed results matched after removing `modules`.
+
+| Selector | Modules | Wall time (ms) | Peak RSS (MiB) | JSON bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `react@19.2.0` | 2 | 142 → 145 | 87.2 → 87.5 | 68 → 1,555 |
+| `date-fns@4.1.0{format,parse}` | 81 | 159 → 176 | 111.3 → 113.0 | 79 → 10,796 |
+| `date-fns@4.1.0/locale` | 539 | 169 → 174 | 136.6 → 141.6 | 612 → 65,764 |
+| `lucide-react@0.545.0` | 1,645 | 213 → 226 | 182.4 → 190.6 | 92,544 → 428,451 |
+
+The largest consistent cost was output volume. Timing was noisy: paired differences for `format,parse` ranged from -132 to +147 ms. A separate seven-pair run without `-p pnpm` measured 830 → 940 ms for Lucide. In four isolated builds of Lucide's ESM entry with React external, enumerating 1,643 modules, reading code and export names, sorting names, getting file sizes and serializing the diagnostic tuples took about 12 to 22 ms. The full 110 ms difference cannot be attributed to those operations alone.
+
 ## Interactive export discovery
 
 Load only the requested entry at startup. On 2026-12-13 (macOS arm64, Node 26.15.0, Rolldown 1.5.0), `node dist/cli/index.mjs bundle date-fns@4.1.0 -i` showed `741 entry points` and `250 exports` at the root. Discovering every section up front would require another 740 entry queries. The [picker](../../src/cli/ui/bundle-picker/index.ts) loads each section on demand, so a filter can match unopened subpaths by name but cannot search inside them yet.

@@ -6,6 +6,7 @@ import { getPackageEntryPoints } from 'pkg-entry-points';
 import { withConsumer } from '../install/consumer.js';
 import { readManifest } from '../install/utils/metadata.js';
 import type { InstallSizeOptions } from '../install/types.js';
+import { getModules } from './modules.js';
 import { parseBundleSelectors, moduleInstallSpec, type BundleModule } from './selector.js';
 
 export type BundleOptions = InstallSizeOptions & {
@@ -114,7 +115,7 @@ type Entry = {
 	exports: string[];
 };
 
-const measureImports = async (directory: string, entries: Entry[], requested: BundleOptions['sizes'], minify = true) => {
+const bundleImports = (directory: string, entries: Entry[], minify = true) => {
 	const aliases = new Set<string>();
 	const statements: string[] = [];
 	for (const { entry, exports: names } of entries) {
@@ -131,7 +132,7 @@ const measureImports = async (directory: string, entries: Entry[], requested: Bu
 			statements.push(`export {${JSON.stringify(symbol)} as ${JSON.stringify(alias)}} from ${source};`);
 		}
 	}
-	return sizes(await bundle(directory, path.join(directory, 'consumer.mjs'), statements.join('\n'), minify), requested);
+	return bundle(directory, path.join(directory, 'consumer.mjs'), statements.join('\n'), minify);
 };
 
 const createSession = (directory: string, name: string) => {
@@ -156,7 +157,7 @@ const createSession = (directory: string, name: string) => {
 			const result = await whole(directory, entry);
 			return {
 				entry,
-				exports: result.exports,
+				...result,
 				...sizes(result.outputFiles, requested),
 			};
 		}
@@ -168,17 +169,21 @@ const createSession = (directory: string, name: string) => {
 			entry,
 			exports: names,
 		}];
+		const outputFiles = await bundleImports(directory, entries);
 		return {
 			entry,
 			exports: names,
-			...await measureImports(directory, entries, requested),
+			outputFiles,
+			...sizes(outputFiles, requested),
 		};
 	};
 	return {
 		name,
 		discover,
 		measure,
-		measureImports: (entries: Entry[], requested: BundleOptions['sizes'], minify?: boolean) => measureImports(directory, entries, requested, minify),
+		measureImports: async (entries: Entry[], requested: BundleOptions['sizes'], minify?: boolean) => (
+			sizes(await bundleImports(directory, entries, minify), requested)
+		),
 	};
 };
 
@@ -202,7 +207,13 @@ export const withBundle = <T>(
 ));
 
 export const getBundleSize = (spec: string, options: BundleOptions = {}) => (
-	withBundle(spec, options, session => session.measure(options))
+	withBundle(spec, options, async (session) => {
+		const { outputFiles, ...result } = await session.measure(options);
+		return {
+			...result,
+			modules: await getModules(outputFiles),
+		};
+	})
 );
 
 export const getExports = (spec: string, options: BundleOptions = {}) => (
@@ -264,8 +275,10 @@ const measureCombined = async (directory: string, modules: BundleModule[], names
 			});
 		}
 	}
+	const outputFiles = await bundleImports(directory, entries);
 	return {
 		entries,
-		...await measureImports(directory, entries, requested),
+		outputFiles,
+		...sizes(outputFiles, requested),
 	};
 };
