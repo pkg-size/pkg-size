@@ -21,8 +21,7 @@ export type PackageSizeOptions = {
 	sizes?: string[];
 
 	/**
-	 * Glob pattern to exclude files from the result.
-	 * Files are still included in tarballSize calculation.
+	 * Glob pattern to exclude files from both files and tarballSize.
 	 */
 	ignoreFiles?: string;
 };

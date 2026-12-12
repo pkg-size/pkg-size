@@ -39,6 +39,12 @@ The old harness changed only the CLI executable, so it repeated API tests on the
 
 With pnpm 12.29.0, installing TypeScript 7.0.2 as `typescript` made `pnpm lint` report `typescript-eslint does not support TS 7.0.` The `typescript7` alias supplies `tsc` (`pnpm exec tsc -v` printed `Version 7.0.2`). The `typescript` alias supplies the TypeScript 6.0.2 compiler API to lintroll and pkgroll. Remove the split when both `pnpm lint` and `pnpm build` work with TypeScript 7 alone.
 
+## Release ancestry
+
+The [v2.4.0 release workflow](https://github.com/pkg-size/pkg-size/blob/v2.4.0/.github/workflows/release.yml#L1-L29) used Node 14. Keep its deletion when integrating v3: the [CI workflow](../../.github/workflows/test.yml) already owns releases. On 2026-12-13, `git merge-tree --write-tree v2.4.0 a790763fb1af0794e6791e61ed43bcfce4fe00aa` reported `CONFLICT (modify/delete)` for `.github/workflows/release.yml`. That file was the only difference between the tentative merge tree and the development tree.
+
+The v2.4.0 tag was on `master` outside the development branch's ancestry. In a disposable local repository, we tested a merge with v2.4.0 as the first parent, the development commit above as the second parent and the development tree as the result. With Node 26.15.0 and semantic-release 26.0.2, `semantic-release --no-ci --dry-run --repository-url <local-repository-url> --plugins @semantic-release/commit-analyzer` reported `Analysis of 81 commits complete: major release`. With the merge on `beta` and `master` at v2.4.0, it selected `3.0.0-beta.1`. With the merge on `master`, it selected `3.0.0`. This checks version selection only. A squash must carry its own `BREAKING CHANGE:` footer.
+
 ## PR size reports
 
 [pkg-size/action v1.1.1](https://github.com/pkg-size/action/blob/v1.1.1/src/lib/build-ref.js#L62-L75) installs `pkg-size` globally without a version and parses the output of `pkg-size --json`. Once npm's `latest` tag points to v3, pinning the action alone cannot preserve that command. On 2026-12-12 with Node 26.15.0, `node dist/cli/index.cjs --json` exited 1 with `Error: Unknown flag: --json.` The [publish command](../../src/cli/commands/publish.ts) accepts `pkg-size publish --json`.

@@ -11,7 +11,7 @@
 		"npm"
 	],
 	"license": "MIT",
-	"repository": "privatenumber/pkg-size",
+	"repository": "pkg-size/pkg-size",
 	"funding": "https://github.com/privatenumber/pkg-size?sponsor=1",
 	"author": {
 		"name": "Hiroki Osame",

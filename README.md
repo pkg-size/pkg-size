@@ -135,8 +135,11 @@ Display help message
 #### --version
 Display version number
 
-#### --json
-JSON output
+### JSON output
+
+Put `--json` after `publish`, `install`, `analyze`, `bundle` or `exports`. For example, `pkg-size publish --json` measures the current package. Sizes are in bytes.
+
+For `publish`, compare `tarballSize` for the archive or sum the selected field in `files`: `size` by default, `sizeGzip` for `--size gzip`, or `sizeBrotli` for `--size brotli`. Unrequested fields contain `0`. For `install` and `analyze`, compare `totalSize`. Adding each package's `dependencySize` would count shared dependencies more than once.
 
 <details>
 <summary><h3><code>publish</code> options</h3></summary>

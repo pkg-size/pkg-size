@@ -51,7 +51,7 @@ const publish = () => cli({
 		ignoreFiles: {
 			type: String,
 			alias: 'i',
-			description: 'Glob to ignore files from list. Total size will still include them.',
+			description: 'Exclude matching files from the list, total and tarball estimate.',
 		},
 		json: {
 			type: Boolean,
