@@ -51,7 +51,9 @@ pkg-size publish --size=brotli # brotli compression
 
 Measure the combined size of one or more packages and their dependencies in a temporary project. Each installed copy counts once. A shared dependency is attributed to the first shortest dependency chain. `--verbose` changes the display only.
 
-For a local directory, build the package first. `pkg-size` packs the files selected by `publish` and installs the tarball with lifecycle scripts disabled. Use a release tarball directly if publishing rewrites your manifest, for example to replace `workspace:` dependencies.
+**Local directory:** Build first. `pkg-size install .` archives the files selected by `pkg-size publish` with the `package.json` on disk. It skips `prepack` and `prepare` and installs with lifecycle scripts disabled.
+
+**Release tarball:** If your release process generates files or rewrites `workspace:` dependencies, run `pkg-size install ./package-1.0.0.tgz` on the archive it produced. Run this after packing. Calling `pack` from `prepack` can trigger the same hook again.
 
 `pkg-size` uses your package manager's configured cache. With pnpm, registry-only `bundle` and `exports` queries can reuse linked dependencies across runs through [pnpm's global virtual store](https://pnpm.io/settings/node-modules#virtualstoretype). Queries that measure installed bytes use a project-local layout so the scanner can count the files. This includes Markdown queries that share an installation with an `install` marker.
 
@@ -100,7 +102,9 @@ For local packages, use `//` between the directory and its exported subpath. For
 
 JSON always includes `size` (minified bytes). It includes `sizeGzip` or `sizeBrotli` only when calculated. A single entry has `entry` and `exports` fields. Multiple entries put those fields in an `entries` array with one set of totals for the bundle.
 
-`bundle --json` and `getBundleSize()` also return a `modules` array. Each record describes a package file that Rolldown retained:
+`bundle --json` and `getBundleSize()` list external imports in `externalImports`. This sorted list includes static and dynamic imports from the emitted chunks. It can miss dependencies loaded at runtime, such as `createRequire(import.meta.url)('expect')`.
+
+Each record in `modules` describes a package file that Rolldown retained:
 
 - `path`: package name and file path, such as `date-fns/format.js`. Different installed versions can have the same path.
 - `originalSize`: installed file size in bytes.
@@ -146,7 +150,9 @@ File paths and package paths are relative to the working directory. Marker argum
 
 Use `install` for installed bytes, `analyze` for an existing project's dependencies, or `bundle` for minified output (`--size gzip` or `--size brotli` for compression). A `publish` marker measures the local tarball. Add `--size raw`, `--size gzip`, or `--size brotli` to sum individual file sizes instead. `publish` markers for the same directory share one file list across all Markdown files. Only a plain `publish` marker requires a tarball.
 
-Pin registry versions for repeatable results. A published README contributes to its own package size, so use a separate file for measurements that must stay independent of the text.
+Pin registry versions to keep the direct packages fixed. The temporary project resolves transitive dependencies independently of your checkout's lockfile. For comparisons, use the same package manager version and platform.
+
+A published README contributes to its own package size, so use a separate file for measurements that must stay independent of the text.
 
 ### Analyze existing node_modules
 
@@ -229,7 +235,11 @@ Group packages by `scope`, `license`, `author`, or `level`. Scoped packages (e.g
 Supports the same options as `analyze`, plus:
 
 #### -p, --package-manager \<manager\>
-Package manager to use. Options: `npm`, `pnpm`, `yarn`. Auto-detected from `npm_config_user_agent` by default.
+Use `-p` or the Node API's `packageManager` option to choose `npm`, `pnpm`, or `yarn`.
+
+By default, `pkg-size` searches from the working directory up to the Git repository root or filesystem root. In each directory, a supported `packageManager` declaration takes precedence over lockfiles. If lockfiles identify different managers or the search finds no match, `pkg-size` uses the invoking manager (`npm_config_user_agent`) or falls back to npm.
+
+`install --json` and `getInstallSize()` report the host platform, architecture and Node.js version. They include `packageManagerVersion` when pnpm records it in the installation metadata. The project's declared version can differ from the executable that ran.
 
 <hr>
 </details>
@@ -332,6 +342,12 @@ type InstallSizeResult = {
     totalSize: number
     installTime: number
     packageManager: string
+    environment: {
+        platform: string
+        architecture: string
+        nodeVersion: string
+        packageManagerVersion?: string
+    }
 }
 
 type InstallSizeOptions = {
