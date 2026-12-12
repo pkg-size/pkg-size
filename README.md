@@ -100,6 +100,15 @@ For local packages, use `//` between the directory and its exported subpath. For
 
 JSON always includes `size` (minified bytes). It includes `sizeGzip` or `sizeBrotli` only when calculated. A single entry has `entry` and `exports` fields. Multiple entries put those fields in an `entries` array with one set of totals for the bundle.
 
+`bundle --json` and `getBundleSize()` also return a `modules` array. Each record describes a package file that Rolldown retained:
+
+- `path`: package name and file path, such as `date-fns/format.js`. Different installed versions can have the same path.
+- `originalSize`: installed file size in bytes.
+- `renderedSize`: UTF-8 bytes after tree shaking, before final minification, excluding Rolldown's file heading.
+- `renderedExports`: export names Rolldown reports for that module.
+
+To estimate a module's share of the rendered package code, divide its `renderedSize` by the sum of all `renderedSize` values. The sum excludes generated runtime code and can differ from `size`. Transforms and formatting also change byte counts, so subtracting `renderedSize` from `originalSize` does not measure dead code. To measure savings, compare `size` or `sizeGzip` for two import selections.
+
 The Node API exposes `getExports(spec, { subpath })` and `getBundleSize(spec, { subpath, exports: ['format', 'parse'] })`. For literal braces in a subpath, use `getBundleSize('pkg', { subpath: './a{b}' })`. The CLI and Markdown reserve braces for export lists.
 
 Pass `sizes: ['gzip', 'brotli']` to `getBundleSize` to measure both formats in one build, or `sizes: []` for minified bytes only.

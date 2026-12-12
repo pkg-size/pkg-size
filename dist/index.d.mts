@@ -60,11 +60,17 @@ type BundleOptions = InstallSizeOptions & {
     sizes?: readonly ('size' | 'gzip' | 'brotli')[];
 };
 declare const getBundleSize: (spec: string, options?: BundleOptions) => Promise<{
+    modules: {
+        path: string;
+        originalSize: number;
+        renderedSize: number;
+        renderedExports: string[];
+    }[];
     size: number;
     sizeGzip?: number;
     sizeBrotli?: number;
-    entry: string;
     exports: string[];
+    entry: string;
 }>;
 declare const getExports: (spec: string, options?: BundleOptions) => Promise<{
     entry: string;
