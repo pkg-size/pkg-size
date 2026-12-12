@@ -7,7 +7,7 @@ export const getInstallSize = async (
 	options: InstallSizeOptions = {},
 ): Promise<InstallSizeResult> => {
 	const packageSpecs = Array.isArray(packages) ? packages : packages.trim().split(/\s+/);
-	return withConsumer(packageSpecs, options, async consumer => ({
+	return withConsumer(packageSpecs, options, 'install', async consumer => ({
 		...await analyzeNodeModules(consumer.directory),
 		installTime: consumer.installTime,
 		packageManager: consumer.packageManager,

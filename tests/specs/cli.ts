@@ -971,7 +971,10 @@ export default () => {
 				});
 
 				const npmResult = await pkgSizeCli(fixture.path, ['install', 'is-odd', '--package-manager', 'npm', '--json']);
-				const pnpmResult = await pkgSizeCli(fixture.path, ['install', 'is-odd', '--package-manager', 'pnpm', '--json']);
+				const pnpmResult = await pkgSizeCli(fixture.path, ['install', 'is-odd', '--package-manager', 'pnpm', '--json'], undefined, {
+					pnpm_config_virtual_store_type: 'global',
+					pnpm_config_enable_global_virtual_store: 'true',
+				});
 
 				expect('exitCode' in npmResult).toBe(false);
 				expect('exitCode' in pnpmResult).toBe(false);

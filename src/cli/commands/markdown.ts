@@ -115,7 +115,8 @@ const measure = async (queries: Set<string>) => {
 	const projects = Map.groupBy(pending, item => JSON.stringify([item.packageManager, item.specs]));
 	for (const items of projects.values()) {
 		const [{ specs, packageManager }] = items;
-		await withConsumer(specs, { packageManager }, async ({ directory }) => {
+		const purpose = items.every(item => item.bundle) ? 'bundle' : 'install';
+		await withConsumer(specs, { packageManager }, purpose, async ({ directory }) => {
 			for (const group of Map.groupBy(items, item => item.bundle?.selectors).values()) {
 				const { bundle } = group[0];
 				if (!bundle) {

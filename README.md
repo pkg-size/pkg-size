@@ -53,7 +53,7 @@ Measure the combined size of one or more packages and their dependencies in a te
 
 For a local directory, build the package first. `pkg-size` packs the files selected by `publish` and installs the tarball with lifecycle scripts disabled. Use a release tarball directly if publishing rewrites your manifest, for example to replace `workspace:` dependencies.
 
-Packages are installed in a temporary directory.
+`pkg-size` uses your package manager's configured cache. With pnpm, registry-only `bundle` and `exports` queries can reuse linked dependencies across runs through [pnpm's global virtual store](https://pnpm.io/settings/node-modules#virtualstoretype). Queries that measure installed bytes use a project-local layout so the scanner can count the files. This includes Markdown queries that share an installation with an `install` marker.
 
 **Measure install size:**
 ```sh

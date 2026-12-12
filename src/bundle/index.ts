@@ -196,7 +196,7 @@ export const withBundle = <T>(
 	spec: string,
 	options: InstallSizeOptions,
 	run: (session: BundleSession) => Promise<T>,
-) => withConsumer([spec], options, async ({ directory }) => (
+) => withConsumer([spec], options, 'bundle', async ({ directory }) => (
 	run(await installedSession(directory, spec))
 ));
 

@@ -138,7 +138,7 @@ const bundle = () => cli({
 		return;
 	}
 	const query = await prepareBundleQuery(selectors);
-	const result = await withConsumer(query.specs, { packageManager }, async ({ directory }) => (
+	const result = await withConsumer(query.specs, { packageManager }, 'bundle', async ({ directory }) => (
 		query.measure(directory, sizes)
 	));
 	if (json) {

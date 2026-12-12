@@ -33,3 +33,18 @@ The checkout required 1,464 `realpath` calls. [Full analysis](../../src/install/
 With warm caches, `install is-odd@3.0.1 is-number@7.0.0 --json` measured 25,085 bytes with either manager. Baseline medians were 123 ms with `-p pnpm` and 460 ms with `-p npm`. The child processes alone took about 65 and 375 ms respectively. Switching cleanup from asynchronous to synchronous increased median removal time from 133 to 255 ms for date-fns and from 93 to 159 ms for Lucide.
 
 For `exports <spec> -p pnpm --json`, disabling Rolldown minification preserved output but gave inconsistent timings. With and without minification respectively, `react@19.2.0` took 131 and 128 ms, `date-fns@4.1.0` took 370 and 397 ms, and `lucide-react@0.545.0` took 434 and 409 ms. Keep the shared build settings. Revisit if export discovery becomes a significant part of repeated queries within one installation.
+
+## Reusing pnpm installations across runs
+
+The [temporary consumer](../../src/install/consumer.ts) lets pnpm own both the package contents and the linked dependency graphs. Each invocation still resolves its specs. Use the [global virtual store](https://pnpm.io/settings/node-modules#virtualstoretype) for registry-only bundle and export queries. Keep local inputs and installs in the project layout. A global layout puts the package files outside the scanner's tree: before the change, `pnpm_config_virtual_store_type=global node dist/cli/index.mjs install is-odd@3.0.1 -p pnpm --json` returned `"packages":[],"totalSize":0`. The [CLI comparison with npm](../../tests/specs/cli.ts) exercises that configuration.
+
+On 2026-12-13 with pnpm 12.29.0, run the [previous CLI](https://github.com/pkg-size/pkg-size/commit/415b330) with `-p pnpm --json`, alternating `pnpm_config_enable_global_virtual_store=false` and `true`. Discard the first pair, then compare median wall time over five pairs. Parsed JSON matched for each pair.
+
+| Query | Project | Global |
+| --- | ---: | ---: |
+| `bundle 'react@19.2.0{useState}'` | 132 ms | 120 ms |
+| `bundle 'date-fns@4.1.0{format,parse}'` | 309 ms | 142 ms |
+| `exports lucide-react@0.545.0` | 352 ms | 188 ms |
+| `bundle webpack@5.101.3` | 557 ms | 404 ms |
+
+The first Lucide run took 455 ms with project links and 696 ms with global links. A one-off CI job with an empty store may pay more to populate it than it saves. With a fresh `pnpm_config_store_dir`, running the date-fns bundle, `exports date-fns@4.1.0`, then the same bundle left one linked date-fns package in the store. Both bundles measured 39,270 minified bytes and discovery returned 250 exports.

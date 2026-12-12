@@ -57,17 +57,27 @@ const prepareSpec = async (spec: string, directory: string) => {
 export const withConsumer = async <T>(
 	specs: string[],
 	options: InstallSizeOptions,
+	purpose: 'install' | 'bundle',
 	measure: (consumer: Consumer) => Promise<T>,
 ): Promise<T> => {
 	const packageManager = options.packageManager ?? detectPackageManager();
 	await using project = await createDisposableDirectory(options.tempDirectory);
 	const directory = path.resolve(project.path);
 	await fsp.writeFile(path.join(directory, 'package.json'), '{}');
-	const args = [packageManager === 'yarn' ? 'add' : 'install', '--ignore-scripts'];
+	const sources = [];
 	for (const spec of specs) {
-		args.push(await prepareSpec(spec, directory));
+		sources.push(await prepareSpec(spec, directory));
 	}
-	const result = await spawn(packageManager, args, { cwd: directory });
+	const args = [packageManager === 'yarn' ? 'add' : 'install', '--ignore-scripts'];
+	if (packageManager === 'pnpm') {
+		// The scanner needs files inside the project. Only share links for registry imports.
+		const shared = purpose === 'bundle' && sources.every(source => /^(?:@[\w.-]+\/)?[\w.-]+(?:@[^/:\\]+)?$/.test(source));
+		args.push(
+			`--config.virtualStoreType=${shared ? 'global' : 'project'}`,
+			`--config.enableGlobalVirtualStore=${shared}`,
+		);
+	}
+	const result = await spawn(packageManager, [...args, ...sources], { cwd: directory });
 	return await measure({
 		directory,
 		packageManager,
