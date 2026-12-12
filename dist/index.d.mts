@@ -56,11 +56,13 @@ type InstallSizeOptions = {
 type BundleOptions = InstallSizeOptions & {
     subpath?: string;
     exports?: string[];
+    /** Minified bytes are always included. Defaults to gzip. */
+    sizes?: readonly ('size' | 'gzip' | 'brotli')[];
 };
 declare const getBundleSize: (spec: string, options?: BundleOptions) => Promise<{
     size: number;
-    sizeGzip: number;
-    sizeBrotli: number;
+    sizeGzip?: number;
+    sizeBrotli?: number;
     entry: string;
     exports: string[];
 }>;

@@ -53,7 +53,7 @@ Measure the combined size of one or more packages and their dependencies in a te
 
 For a local directory, build the package first. `pkg-size` packs the files selected by `publish` and installs the tarball with lifecycle scripts disabled. Use a release tarball directly if publishing rewrites your manifest, for example to replace `workspace:` dependencies.
 
-Packages are installed in a temporary directory.
+`pkg-size` uses your package manager's configured cache. With pnpm, registry-only `bundle` and `exports` queries can reuse linked dependencies across runs through [pnpm's global virtual store](https://pnpm.io/settings/node-modules#virtualstoretype). Queries that measure installed bytes use a project-local layout so the scanner can count the files. This includes Markdown queries that share an installation with an `install` marker.
 
 **Measure install size:**
 ```sh
@@ -92,11 +92,17 @@ Each argument describes one import. Use braces to select exports, including `{de
 
 For local packages, use `//` between the directory and its exported subpath. For example, `pkg-size bundle '.{format}' './/locale{ja}'` imports from the current package and its `./locale` entry. `./locale` alone refers to a package directory.
 
-`bundle` and `exports` default to the current package. They use esbuild's browser import conditions. `exports` lists the names esbuild can discover statically, including `default`. CommonJS packages may expose only `default`. The subpath list expands wildcard patterns against installed files. It can include entries for other environments, so a listed subpath may not bundle for the browser.
+`bundle` and `exports` default to the current package. Both use Rolldown's browser import conditions and always leave Node.js built-ins like `fs` and `node:path` external. The size includes the emitted imports, but no polyfills. A successful measurement doesn't guarantee the package runs in a browser. Other unresolved imports fail the measurement.
 
-JSON reports `size` (minified), `sizeGzip` and `sizeBrotli` in bytes. A single entry has `entry` and `exports` fields. Multiple entries put those fields in an `entries` array with one set of totals for the bundle.
+`exports` lists the names Rolldown can discover statically, including `default`. CommonJS packages may expose only `default`. The subpath list expands wildcard patterns against installed files. It can include entries for other environments, so a listed subpath may not bundle for the browser.
+
+`bundle` reports minified and gzip sizes by default. Use `--size brotli` for Brotli instead of gzip, or `--size raw` to skip compression. These options also apply in interactive mode.
+
+JSON always includes `size` (minified bytes). It includes `sizeGzip` or `sizeBrotli` only when calculated. A single entry has `entry` and `exports` fields. Multiple entries put those fields in an `entries` array with one set of totals for the bundle.
 
 The Node API exposes `getExports(spec, { subpath })` and `getBundleSize(spec, { subpath, exports: ['format', 'parse'] })`. For literal braces in a subpath, use `getBundleSize('pkg', { subpath: './a{b}' })`. The CLI and Markdown reserve braces for export lists.
+
+Pass `sizes: ['gzip', 'brotli']` to `getBundleSize` to measure both formats in one build, or `sizes: []` for minified bytes only.
 
 In interactive mode, enter export numbers separated by spaces to toggle them. Each change shows the combined sizes and the change in minified bytes. Use `/text` to filter, `/` to list all names, `paths` to list subpaths, `cd ./format` or `cd .` to change entries without losing selections, and `q` to finish.
 
@@ -116,9 +122,9 @@ pkg-size markdown README.md docs/sizes.md
 pkg-size markdown README.md docs/sizes.md --check
 ```
 
-File paths and package paths are relative to the working directory. Marker arguments are whitespace-separated and do not use a shell. Identical queries run once across all files.
+File paths and package paths are relative to the working directory. Marker arguments are whitespace-separated and do not use a shell. Identical queries run once across all files. `install` and `bundle` markers share an installation when they use the same package manager and package specs in the same order. Markers with the same bundle selectors share one build across compression formats.
 
-Use `install` for installed bytes, `analyze` for an existing project's dependencies, or `bundle` for minified output (`--size gzip` or `--size brotli` for compression). A `publish` marker measures the local tarball. Add `--size raw`, `--size gzip`, or `--size brotli` to sum individual file sizes instead.
+Use `install` for installed bytes, `analyze` for an existing project's dependencies, or `bundle` for minified output (`--size gzip` or `--size brotli` for compression). A `publish` marker measures the local tarball. Add `--size raw`, `--size gzip`, or `--size brotli` to sum individual file sizes instead. `publish` markers for the same directory share one file list across all Markdown files. Only a plain `publish` marker requires a tarball.
 
 Pin registry versions for repeatable results. A published README contributes to its own package size, so use a separate file for measurements that must stay independent of the text.
 
