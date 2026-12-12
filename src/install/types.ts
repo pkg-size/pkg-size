@@ -55,9 +55,7 @@ export type InstallSizeOptions = {
 	tempDirectory?: string;
 
 	/**
-	 * Include dependency path data (installedBy chain).
-	 * Requires parsing lockfile which adds overhead for large projects.
-	 * Defaults to false.
+	 * Dependency paths are always included, regardless of verbosity.
 	 */
 	verbose?: boolean;
 };

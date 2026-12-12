@@ -1,8 +1,4 @@
-import fsp from 'node:fs/promises';
-import path from 'node:path';
-import spawn from 'nano-spawn';
-import { detectPackageManager } from '../utils/package-manager.js';
-import { createDisposableDirectory } from './disposable-directory.js';
+import { withConsumer } from './consumer.js';
 import { analyzeNodeModules } from './analyze-node-modules.js';
 import type { InstallSizeResult, InstallSizeOptions } from './types.js';
 
@@ -11,51 +7,9 @@ export const getInstallSize = async (
 	options: InstallSizeOptions = {},
 ): Promise<InstallSizeResult> => {
 	const packageSpecs = Array.isArray(packages) ? packages : packages.trim().split(/\s+/);
-	const packageManager = options.packageManager ?? detectPackageManager();
-
-	await using installedDirectory = await createDisposableDirectory(options.tempDirectory);
-
-	// Create minimal package.json
-	await fsp.writeFile(
-		path.join(installedDirectory.path, 'package.json'),
-		'{}',
-	);
-
-	// Install packages
-	const installCommand = packageManager === 'yarn' ? 'add' : 'install';
-	const installArgs = [installCommand, ...packageSpecs];
-
-	let result;
-	try {
-		result = await spawn(packageManager, installArgs, {
-			cwd: installedDirectory.path,
-			stdout: 'ignore',
-			stderr: 'pipe',
-		});
-	} catch (error) {
-		if (typeof error === 'object' && error !== null && 'stderr' in error) {
-			const { stderr } = error as { stderr: string };
-			if (stderr) {
-				process.stderr.write(stderr);
-			}
-		}
-		throw error;
-	}
-	const installTime = result.durationMs;
-
-	const {
-		packages: installedPackages,
-		totalSize,
-	} = await analyzeNodeModules(
-		installedDirectory.path,
-		packageManager,
-		options.verbose,
-	);
-
-	return {
-		packages: installedPackages,
-		totalSize,
-		installTime,
-		packageManager,
-	};
+	return withConsumer(packageSpecs, options, async consumer => ({
+		...await analyzeNodeModules(consumer.directory),
+		installTime: consumer.installTime,
+		packageManager: consumer.packageManager,
+	}));
 };

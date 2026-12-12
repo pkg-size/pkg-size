@@ -7,48 +7,14 @@ import type { PackageFile, SizeResult } from '../types.js';
 // Concurrency limit to avoid EMFILE (too many open files)
 const statConcurrency = 100;
 
-export const getDirectorySizeExcludingNodeModules = async (
-	directory: string,
-): Promise<SizeResult> => {
-	const filePaths = await new Fdir()
-		.withRelativePaths()
-		.exclude(directoryName => directoryName === 'node_modules')
-		.crawl(directory)
-		.withPromise();
-
-	const files = await pMap(
-		filePaths,
-		async (relativePath): Promise<PackageFile> => {
-			const stats = await fsp.stat(path.join(directory, relativePath));
-			return {
-				path: relativePath,
-				size: stats.size,
-			};
-		},
-		{ concurrency: statConcurrency },
-	);
-
-	let size = 0;
-	for (const file of files) {
-		size += file.size;
-	}
-
-	return {
-		size,
-		files,
-	};
-};
-
-// Optimized: Crawl entire node_modules once and bucket files by package
-// This changes complexity from O(Packages * DiskLatency) to O(DiskLatency + Packages)
-// For large installs with 800+ packages, this is ~10x faster
+// Assign each file to the innermost package, including nested copies.
 export const crawlNodeModulesOnce = async (
 	nodeModulesPath: string,
 ): Promise<Map<string, SizeResult>> => {
-	// Crawl all files in node_modules, excluding nested node_modules
 	const allFiles = await new Fdir()
 		.withRelativePaths()
-		.exclude(directoryName => directoryName === 'node_modules')
+		.withPathSeparator('/')
+		.filter(file => !file.startsWith('.') || /^\.pnpm\/[^/]+\/node_modules\//.test(file))
 		.crawl(nodeModulesPath)
 		.withPromise();
 
@@ -71,32 +37,20 @@ export const crawlNodeModulesOnce = async (
 	const packageFiles = new Map<string, PackageFile[]>();
 
 	for (const { relativePath, size } of fileStats) {
-		// Skip hidden directories (like .pnpm, .bin, .cache)
-		if (relativePath.startsWith('.')) {
+		const boundary = '/node_modules/';
+		const index = relativePath.lastIndexOf(boundary);
+		const prefix = index === -1 ? '' : relativePath.slice(0, index + boundary.length);
+		const local = relativePath.slice(prefix.length);
+		if (relativePath.includes('/node_modules/.')) {
 			continue;
 		}
-
-		// Extract package name from path
-		let packageName: string;
-		let filePathInPackage: string;
-
-		if (relativePath.startsWith('@')) {
-			// Scoped package: @scope/name/file.js
-			const parts = relativePath.split('/');
-			if (parts.length < 3) {
-				continue;
-			}
-			packageName = `${parts[0]}/${parts[1]}`;
-			filePathInPackage = parts.slice(2).join('/');
-		} else {
-			// Regular package: name/file.js
-			const slashIndex = relativePath.indexOf('/');
-			if (slashIndex === -1) {
-				continue;
-			}
-			packageName = relativePath.slice(0, slashIndex);
-			filePathInPackage = relativePath.slice(slashIndex + 1);
+		const first = local.indexOf('/');
+		const slash = local.startsWith('@') ? local.indexOf('/', first + 1) : first;
+		if (slash === -1) {
+			continue;
 		}
+		const packageName = prefix + local.slice(0, slash);
+		const filePathInPackage = local.slice(slash + 1);
 
 		if (!packageFiles.has(packageName)) {
 			packageFiles.set(packageName, []);

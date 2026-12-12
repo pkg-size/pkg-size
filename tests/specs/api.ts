@@ -287,6 +287,64 @@ export default testSuite(({ describe }) => {
 		});
 
 		describe('Install Mode', ({ test }) => {
+			test('assigns shared dependencies once and keeps direct requests at the root in cycles', async () => {
+				const withDependency = (name: string) => ({
+					'package.json': JSON.stringify({ dependencies: { [name]: '*' } }),
+				});
+				await using fixture = await createFixture({
+					'package.json': JSON.stringify({
+						dependencies: {
+							a: '*',
+							b: '*',
+						},
+					}),
+					node_modules: {
+						a: withDependency('c'),
+						b: withDependency('c'),
+						c: withDependency('a'),
+					},
+				});
+				const result = await analyzeNodeModules(fixture.path);
+				expect(result.packages.map(pkg => [pkg.name, pkg.level, pkg.dependencyCount])).toEqual([
+					['a', 0, 1],
+					['b', 0, 0],
+					['c', 1, 0],
+				]);
+			});
+
+			test('counts nested versions separately from direct npm requests', async () => {
+				const result = await getInstallSize(['is-odd@3.0.1', 'is-number@7.0.0'], { packageManager: 'npm' });
+				const byPath = new Map(result.packages.map(pkg => [pkg.path, pkg]));
+				expect(byPath.get('node_modules/is-number')?.level).toBe(0);
+				expect(byPath.get('node_modules/is-odd/node_modules/is-number')?.version).toBe('6.0.0');
+				expect(byPath.get('node_modules/is-odd')?.dependencyCount).toBe(1);
+				expect(result.totalSize).toBe(25_085);
+			}, 30_000);
+
+			test('counts repeated versions and their children at each physical path', async () => {
+				const child = {
+					'package.json': '{}',
+					node_modules: { leaf: { 'package.json': '{}' } },
+				};
+				const parent = {
+					'package.json': '{}',
+					node_modules: { child },
+				};
+				await using fixture = await createFixture({
+					node_modules: {
+						a: parent,
+						b: parent,
+					},
+				});
+				const result = await analyzeNodeModules(fixture.path);
+				expect(result.totalSize).toBe(12);
+				expect(result.packages).toHaveLength(6);
+				for (const pkg of result.packages) {
+					expect(pkg.dependencyCount).toBe(2 - pkg.level);
+					expect(pkg.dependencySize).toBe(2 * (2 - pkg.level));
+				}
+			});
+
 			test('returns install size data', async () => {
 				const result = await getInstallSize('is-odd', {
 					packageManager: 'pnpm',
@@ -368,7 +426,6 @@ export default testSuite(({ describe }) => {
 			test('npm returns transitive dependency paths', async () => {
 				const result = await getInstallSize('is-odd', {
 					packageManager: 'npm',
-					verbose: true,
 				});
 
 				// is-odd depends on is-number, so is-number should have is-odd in its path
@@ -377,6 +434,7 @@ export default testSuite(({ describe }) => {
 
 				expect(isOdd).toBeDefined();
 				expect(isOdd!.installedBy).toEqual([]);
+				expect(isOdd!.dependencyCount).toBe(1);
 
 				expect(isNumber).toBeDefined();
 				expect(isNumber!.installedBy).toEqual([

@@ -72,7 +72,7 @@ export const publishCommand = command({
 			type: SortByValidator,
 			alias: 's',
 			description: 'Sort list by (name, size)',
-			default: 'size',
+			default: 'size' as const,
 		},
 		ignoreFiles: {
 			type: String,

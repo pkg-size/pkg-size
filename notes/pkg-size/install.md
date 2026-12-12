@@ -1,6 +1,8 @@
 # Install measurements
 
-The same npm dependency tree can produce different totals in `install` and `analyze`. Two independent steps lose bytes: finding installed directories and summing the packages found.
+Count physical package paths. The original audit below found two independent ways to lose bytes: skipping nested directories and merging copies that share a name and version.
+
+The [reader](../../src/install/reader.ts) uses installed manifests and physical paths, including pnpm link targets. It attributes each copy to one shortest chain so shared dependencies do not inflate the total. The [install tests](../../tests/specs/api.ts) cover duplicate paths, version conflicts, shared dependencies and cycles.
 
 Verified 2026-12-12 on [develop](https://github.com/pkg-size/pkg-size/tree/b5c94bc8aaae05769ad64e7d2f81b4945cc18df3) with Node 22.18.0, pnpm 10.24.0 and npm 10.9.3. Run `pnpm install --frozen-lockfile` and `pnpm build` first. Use fresh directories for each fixture. The reference totals count regular file lengths, excluding npm's hidden lockfile. They do not measure allocated disk blocks or shared storage.
 
@@ -46,4 +48,6 @@ node dist/cli/index.js install "$PWD/pkg-size-0.0.0-semantic-release.tgz" -p npm
 
 The [relative spec](https://github.com/pkg-size/pkg-size/issues/39) returned `totalSize: 0` and `packages: []`. The [installer](https://github.com/pkg-size/pkg-size/blob/b5c94bc8aaae05769ad64e7d2f81b4945cc18df3/src/install/index.ts#L19-L35) changes the working directory before npm resolves `.`. The absolute tarball produced one package and `totalSize: 833678`, matching npm's `unpackedSize` for 18 files.
 
-This supports packing the caller's directory before installing into an isolated consumer. Compare against the same tarball rather than a fixed byte count: build outputs and published documentation can change. This trial skipped lifecycle scripts and did not cover workspace dependencies.
+Compare against the same tarball rather than a fixed byte count: build outputs and published documentation can change. This trial did not cover workspace dependencies.
+
+On 2026-12-12, adding `"prepare": "exit 1"` to the [local CLI fixture](../../tests/specs/cli.ts) caused `npm pack --ignore-scripts --pack-destination <directory>` with npm 10.9.3 to fail (`Expected: false`, `Received: true` for the CLI error check). The [consumer](../../src/install/consumer.ts) instead archives the publish file list directly. The fixture passes with failing `prepack`, `prepare` and `postinstall` scripts.

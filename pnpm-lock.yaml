@@ -74,9 +74,6 @@ importers:
       parse-author:
         specifier: ^2.0.0
         version: 2.0.0
-      parse-lock-files:
-        specifier: ^0.1.0
-        version: 0.1.0
       pkgroll:
         specifier: ^2.21.4
         version: 2.21.4(typescript@5.9.3)
@@ -2566,9 +2563,6 @@ packages:
   parse-author@2.0.0:
     resolution: {integrity: sha512-yx5DfvkN8JsHL2xk2Os9oTia467qnvRgey4ahSm2X8epehBLx/gWLcy5KI+Y36ful5DzGbCS6RazqZGgy1gHNw==}
     engines: {node: '>=0.10.0'}
-
-  parse-lock-files@0.1.0:
-    resolution: {integrity: sha512-osCGdZ9NuCnz2XIAuaCdM6RRmh7bRdrzp27ppNRXJKIXFGcm3uit7JHwuBj1TPnO+4OOrocjmcQyjmOjMHzsjA==}
 
   path-exists@4.0.0:
     resolution: {integrity: sha512-ak9Qy5Q7jYb2Wwcey5Fpvg2KoAc/ZIhLSLOSBmRmygPsGwkVVt0fZa0qrtMz+m6tJTAHfZQ8FnmB4MG4LWy7/w==}
@@ -5882,10 +5876,6 @@ snapshots:
   parse-author@2.0.0:
     dependencies:
       author-regex: 1.0.0
-
-  parse-lock-files@0.1.0:
-    dependencies:
-      yaml: 2.8.2
 
   path-exists@4.0.0: {}
 

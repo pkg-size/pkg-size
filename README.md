@@ -45,13 +45,16 @@ pkg-size publish --size=brotli # brotli compression
 
 ### Measure install size
 
-Measure the install size of npm packages including all transitive dependencies.
+Measure the combined size of one or more packages and their dependencies in a temporary project. Each installed copy counts once. A shared dependency is attributed to the first shortest dependency chain. `--verbose` changes the display only.
+
+For a local directory, build the package first. `pkg-size` packs the files selected by `publish` and installs the tarball with lifecycle scripts disabled. Use a release tarball directly if publishing rewrites your manifest, for example to replace `workspace:` dependencies.
 
 Packages are installed in a temporary directory.
 
 **Measure install size:**
 ```sh
 pkg-size install lodash                        # single package
+pkg-size install . --json                      # current package
 pkg-size install lodash @babel/core typescript # multiple packages
 ```
 

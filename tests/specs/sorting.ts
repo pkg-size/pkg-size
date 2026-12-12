@@ -12,6 +12,7 @@ const createPackage = (overrides: Partial<InstalledPackage>): InstalledPackage =
 	size: 1000,
 	files: [],
 	installedBy: [],
+	level: 0,
 	path: 'node_modules/test-package',
 	dependencySize: 0,
 	dependencyCount: 0,

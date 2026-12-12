@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 import { testSuite, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
 import type { PkgSizeCli } from '../utils/pkg-size.js';
@@ -6,6 +7,27 @@ import { definePackageJson } from '../utils/package-json.js';
 export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 	describe('CLI', ({ describe }) => {
 		describe('General', ({ test }) => {
+			test('install . measures only published files without lifecycle scripts', async () => {
+				const manifest = definePackageJson({
+					name: 'local-test',
+					version: '1.0.0',
+					files: ['index.js'],
+					scripts: {
+						prepack: 'exit 1',
+						prepare: 'exit 1',
+						postinstall: 'exit 1',
+					},
+				});
+				await using fixture = await createFixture({
+					'package.json': manifest,
+					'index.js': 'export default 1',
+					'ignored.txt': 'not published',
+				});
+				const result = await pkgSizeCli(fixture.path, ['install', '.', '-p', 'npm', '--json']);
+				expect('exitCode' in result).toBe(false);
+				expect(JSON.parse(result.stdout).totalSize).toBe(Buffer.byteLength(manifest) + 16);
+			}, 30_000);
+
 			test('shows help with --help', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -1613,8 +1635,8 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				// Find the line with the package name
 				const packageLine = lines.find(line => line.includes('test-pkg'));
 				expect(packageLine).toBeDefined();
-				// Package name should not be indented - no "  test-pkg" pattern
-				expect(packageLine).not.toContain('  test-pkg');
+				const header = lines.find(line => line.includes('MIT'))!;
+				expect(stripVTControlCharacters(packageLine!).indexOf('test-pkg')).toBe(stripVTControlCharacters(header).indexOf('MIT'));
 			});
 
 			test('--group-by verbose: packages are indented under group header', async () => {
@@ -1642,10 +1664,8 @@ export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 				// Find the line with the package name
 				const packageLine = lines.find(line => line.includes('test-pkg'));
 				expect(packageLine).toBeDefined();
-				// In verbose mode, package name should be indented with 2 spaces
-				// The indent appears before ANSI codes: "  \x1b[..."
-				// eslint-disable-next-line no-control-regex
-				expect(packageLine).toMatch(/\s{2}\u001B\[/);
+				const header = lines.find(line => line.includes('MIT'))!;
+				expect(stripVTControlCharacters(packageLine!).indexOf('test-pkg')).toBe(stripVTControlCharacters(header).indexOf('MIT') + 2);
 			});
 
 			test('--group-by default sorts groups by size descending', async () => {
