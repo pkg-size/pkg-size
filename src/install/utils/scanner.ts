@@ -21,8 +21,7 @@ export const crawlNodeModulesOnce = async (
 	// Stat all files in parallel with concurrency limit
 	const fileStats = await pMap(
 		allFiles,
-		async (relativePath): Promise<{ relativePath: string;
-			size: number; }> => {
+		async (relativePath) => {
 			const stats = await fsp.stat(path.join(nodeModulesPath, relativePath));
 			return {
 				relativePath,

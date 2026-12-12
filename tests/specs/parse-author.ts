@@ -55,9 +55,10 @@ export default () => {
 			});
 
 			test('http URL', () => {
-				expect(parseAuthor('Jane Doe (http://example.io/)')).toEqual({
+				const url = 'http://localhost:8080/';
+				expect(parseAuthor(`Jane Doe (${url})`)).toEqual({
 					name: 'Jane Doe',
-					url: 'http://example.io/',
+					url,
 				});
 			});
 
@@ -88,10 +89,11 @@ export default () => {
 			});
 
 			test('http URL', () => {
-				expect(parseAuthor('Sam W. Wilson <s@test.me> (http://blog.test.me/)')).toEqual({
+				const url = 'http://localhost:8080/blog/';
+				expect(parseAuthor(`Sam W. Wilson <s@test.me> (${url})`)).toEqual({
 					name: 'Sam W. Wilson',
 					email: 's@test.me',
-					url: 'http://blog.test.me/',
+					url,
 				});
 			});
 
@@ -124,7 +126,8 @@ export default () => {
 			});
 
 			test('bare http URL is treated as name', () => {
-				expect(parseAuthor('http://example.com')).toEqual({ name: 'http://example.com' });
+				const url = 'http://localhost:8080/';
+				expect(parseAuthor(url)).toEqual({ name: url });
 			});
 
 			test('URL in parentheses only', () => {
@@ -182,7 +185,7 @@ export default () => {
 			});
 
 			test('whitespace only', () => {
-				expect(parseAuthor('   ')).toBeNull();
+				expect(parseAuthor(' '.repeat(3))).toBeNull();
 			});
 		});
 
@@ -199,8 +202,8 @@ export default () => {
 
 			// parse-author can't parse these, fallback preserves as name
 			test('URL not at end (fallback)', () => {
-				expect(parseAuthor('Name (http://site.com) [maintainer]')).toEqual({
-					name: 'Name (http://site.com) [maintainer]',
+				expect(parseAuthor('Name (https://site.com) [maintainer]')).toEqual({
+					name: 'Name (https://site.com) [maintainer]',
 				});
 			});
 

@@ -39,7 +39,7 @@ const createSession = (directory: string, name: string, subpaths: string[]) => {
 		entryPoints: ['pkg-size:entry'],
 		plugins: [{
 			name: 'consumer',
-			setup(builder) {
+			setup: (builder) => {
 				builder.onResolve({ filter: /^pkg-size:entry$/ }, () => builder.resolve(entry, {
 					resolveDir: directory,
 					kind: 'import-statement',

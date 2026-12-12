@@ -58,7 +58,7 @@ export const getNodeModulesPackages = async (
 			...sizes.get(key)!,
 			...getPackageMetadata(manifest),
 			installedBy: [],
-			get level() { return this.installedBy.length; },
+			get level() { return pkg.installedBy.length; },
 			dependencySize: 0,
 			dependencyCount: 0,
 		};

@@ -29,8 +29,18 @@ The [CLI entry point](../../src/cli/index.ts) uses cleye's callback mode because
 
 On 2026-12-12 with Node 22.18.0 and pkgroll 2.21.4, after `pnpm build`, `NODE_DEBUG=module node dist/cli/index.cjs --help` loaded only `cli/index.cjs`, `index-cqwZ6xTd.cjs` and `_commonjsHelpers-DQu_i7hi.cjs` from `dist`. Adding `analyze` before `--help` loaded the analyze command and its dependencies. Chunk hashes vary between builds.
 
-The [published cleye manifest](https://registry.npmjs.org/cleye/3.0.0-beta.2) declares `"node": ">=22.22.2"`. We pin and bundle this beta. `CI=1 NO_COLOR=1 pnpm test` reported `390 passed` with the [CLI harness](../../tests/index.ts) running the built executable on Node 22.18.0 and 20.19.0. Recheck both targets before upgrading cleye or making it an external runtime dependency.
+The [published cleye manifest](https://registry.npmjs.org/cleye/3.0.0-beta.2) declares `"node": ">=22.22.2"`. We pin and bundle this beta. The current runtime range follows the stricter [npm-packlist 11.3.2 engine requirement](https://registry.npmjs.org/npm-packlist/11.3.2).
+
+## Build compatibility
+
+Keep the [build target](../../package.json) at the oldest supported Node version. On 2026-12-12, building with Node 26.15.0 and pkgroll 2.29.1 without `--target=node22.22.2` preserved `await using` in the [consumer](../../src/install/consumer.ts). On Node 22.22.2, `node --check dist/consumer-*.cjs` reported `SyntaxError: Unexpected identifier 'o'`. Adding the target and rebuilding changed `CI=1 NO_COLOR=1 pnpm test` from `20 failed` to `585 passed`. The [test harness](../../tests/index.ts) runs the CLI on Node 22.22.2, 24.15.0 and 26.15.0. In-process API tests use the host Node version.
+
+With pnpm 12.29.0, installing TypeScript 7.0.2 as `typescript` made `pnpm lint` report `typescript-eslint does not support TS 7.0.` The `typescript7` alias supplies `tsc` (`pnpm exec tsc -v` printed `Version 7.0.2`). The `typescript` alias supplies the TypeScript 6.0.2 compiler API to lintroll and pkgroll. Remove the split when both `pnpm lint` and `pnpm build` work with TypeScript 7 alone.
 
 ## Audit scope
+
+After the upgrades on 2026-12-12, `pnpm audit` reported `1 low` through `lintroll > @eslint/markdown > micromark-extension-math > katex`. The [KaTeX fix](https://github.com/advisories/GHSA-238p-pmpm-9mq7) requires 0.18.2 or newer, outside the math extension's `^0.16.0` range.
+
+### Before the upgrades
 
 On the same date, `pnpm audit --json` reported 2 critical, 36 high, 16 moderate and 2 low findings. The first reported dependency paths for the critical findings were `.>lintroll>get-conditions>shell-quote` and `.>get-node>execa>cross-spawn`. These are development tool paths. Counts depend on the advisory database and do not establish exposure in the published CLI. The [manifest](https://github.com/pkg-size/pkg-size/blob/b5c94bc8aaae05769ad64e7d2f81b4945cc18df3/package.json#L48-L78) lists both tooling and bundled libraries under `devDependencies`, so filtering those out cannot establish the safety of the built files either.
