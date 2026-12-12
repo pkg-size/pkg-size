@@ -1,5 +1,9 @@
 # Distribution size
 
+The [v3 manifest](../../package.json) uses `.mjs` for both the API and CLI so they can share chunks without shipping a second build. Run `pnpm cli` to use [the TypeScript source](../../src/cli/index.ts) directly. Run `pnpm build` before `pnpm test` because the [CLI tests](../../tests/utils/pkg-size.ts) exercise the compiled executable.
+
+## Earlier dual-format builds
+
 Changing `main` alone saved only 429 bytes. Changing both CommonJS entry points to `.cjs` removed a third large implementation chunk, saving 250,739 unpacked bytes.
 
 Verified 2026-12-12 against the [development manifest](https://github.com/pkg-size/pkg-size/blob/b5c94bc8aaae05769ad64e7d2f81b4945cc18df3/package.json#L20-L43) with Node 22.18.0, pnpm 10.24.0, pkgroll 2.21.4 and npm 10.9.3. After `pnpm install --frozen-lockfile`, repeat for each pair of manifest fields, keeping `exports` unchanged:
@@ -17,15 +21,15 @@ npm pack . --ignore-scripts --dry-run --json
 
 The middle build still included `.js`, `.cjs` and `.mjs` chunks of 245,675, 245,678 and 245,108 bytes. Only the latter two remained in the last build. `node dist/cli/index.cjs analyze control --json` returned `totalSize: 25085` on the [version conflict fixture](./install.md#version-conflict). This checks one CLI path, not the [full release contract](https://github.com/pkg-size/pkg-size/issues/45). The measurement excludes prepack transformations.
 
-## Entry point decision
+### CommonJS entry point experiment
 
-Use `.cjs` for both `main` and `bin` in the [manifest](../../package.json). On 2026-12-12, repeating the dry run above with the [bundle engine](../../src/bundle/index.ts) and the same tool versions gave `unpackedSize: 451503` with both `.js` paths and `unpackedSize: 330227` with both `.cjs` paths. The difference is 121,276 bytes. These numbers exclude dependencies such as esbuild. Recheck the file list if pkgroll changes how it shares chunks.
+On 2026-12-12, repeating the dry run above with the [bundle engine](../../src/bundle/index.ts) and the same tool versions gave `unpackedSize: 451503` with both `.js` paths and `unpackedSize: 330227` with both `.cjs` paths. The difference is 121,276 bytes. These numbers exclude dependencies such as esbuild. Recheck the file list if pkgroll changes how it shares chunks.
 
 In a disposable source copy with dependencies installed, `npm pack` ran the prepack build and manifest cleanup. In a fresh directory, `npm install --ignore-scripts --no-fund --no-audit ./pkg-size-0.0.0-semantic-release.tgz` installed the tarball. `node_modules/.bin/pkg-size bundle is-odd@3.0.1 -p npm --json` reported `"size":886,"sizeGzip":464,"sizeBrotli":387`. Both `Object.keys(require("pkg-size"))` and `Object.keys(await import("pkg-size"))` exposed `analyzeNodeModules`, `getBundleSize`, `getExports`, `getInstallSize` and `getPackageSize`. `tsc --noEmit --module nodenext --target es2022 node_modules/pkg-size/dist/index.d.{cts,mts}` exited successfully.
 
 ## Lazy CLI commands
 
-The [CLI entry point](../../src/cli/index.ts) uses cleye's callback mode because synchronous parsing printed help and exited with status 1 for both `pkg-size` and `pkg-size invalid-command`. The callback preserves the [existing help behavior](../../tests/specs/cli.ts) and lets cleye dispatch the matched command. Each module exports a function that returns its command promise so the CommonJS entry point can catch failures without top-level `await`.
+The [CLI entry point](../../src/cli/index.ts) uses cleye's callback mode because synchronous parsing printed help and exited with status 1 for both `pkg-size` and `pkg-size invalid-command`. The callback preserves the [existing help behavior](../../tests/specs/cli.ts) and lets cleye dispatch the matched command. Each module exports a function that returns its command promise so the CLI entry point can catch failures.
 
 On 2026-12-12 with Node 22.18.0 and pkgroll 2.21.4, after `pnpm build`, `NODE_DEBUG=module node dist/cli/index.cjs --help` loaded only `cli/index.cjs`, `index-cqwZ6xTd.cjs` and `_commonjsHelpers-DQu_i7hi.cjs` from `dist`. Adding `analyze` before `--help` loaded the analyze command and its dependencies. Chunk hashes vary between builds.
 
