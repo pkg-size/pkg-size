@@ -92,7 +92,9 @@ Each argument describes one import. Use braces to select exports, including `{de
 
 For local packages, use `//` between the directory and its exported subpath. For example, `pkg-size bundle '.{format}' './/locale{ja}'` imports from the current package and its `./locale` entry. `./locale` alone refers to a package directory.
 
-`bundle` and `exports` default to the current package. They use esbuild's browser import conditions. `exports` lists the names esbuild can discover statically, including `default`. CommonJS packages may expose only `default`. The subpath list expands wildcard patterns against installed files. It can include entries for other environments, so a listed subpath may not bundle for the browser.
+`bundle` and `exports` default to the current package. Both use Rolldown's browser import conditions. If an import can't be resolved, the command fails rather than reporting a partial bundle. For Node.js packages that depend on built-ins like `node:fs`, use `pkg-size install` or `pkg-size publish`.
+
+`exports` lists the names Rolldown can discover statically, including `default`. CommonJS packages may expose only `default`. The subpath list expands wildcard patterns against installed files. It can include entries for other environments, so a listed subpath may not bundle for the browser.
 
 JSON reports `size` (minified), `sizeGzip` and `sizeBrotli` in bytes. A single entry has `entry` and `exports` fields. Multiple entries put those fields in an `entries` array with one set of totals for the bundle.
 

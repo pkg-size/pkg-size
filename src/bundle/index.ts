@@ -1,6 +1,7 @@
+import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { build, type OutputFile } from 'esbuild';
+import { build, type RolldownOutput } from 'rolldown';
 import { getPackageEntryPoints } from 'pkg-entry-points';
 import { withConsumer } from '../install/consumer.js';
 import { readManifest } from '../install/utils/metadata.js';
@@ -23,44 +24,58 @@ const importPath = (name: string, subpath = '.') => {
 	return `${name}/${parts.join('/')}`;
 };
 
-const buildOptions = (directory: string) => ({
-	absWorkingDir: directory,
-	bundle: true,
-	format: 'esm',
-	minify: true,
-	metafile: true,
-	write: false,
-	logLevel: 'silent',
-	outfile: 'bundle.js',
-}) as const;
-
-// Resolve through the consumer's import conditions, including the default export.
-const whole = async (directory: string, entry: string) => {
+const bundle = async (directory: string, input: string, source?: string) => {
+	let unresolved: string | undefined;
 	const result = await build({
-		...buildOptions(directory),
-		entryPoints: ['pkg-size:entry'],
-		plugins: [{
-			name: 'consumer',
-			setup: (builder) => {
-				builder.onResolve({ filter: /^pkg-size:entry$/ }, () => builder.resolve(entry, {
-					resolveDir: directory,
-					kind: 'import-statement',
-				}));
-			},
-		}],
+		cwd: directory,
+		input,
+		platform: 'browser',
+		write: false,
+		output: {
+			format: 'esm',
+			minify: true,
+			codeSplitting: false,
+		},
+		onLog: (_level, log) => {
+			// Rolldown otherwise leaves missing dependencies outside the measured bundle.
+			if (log.code === 'UNRESOLVED_IMPORT') {
+				unresolved ??= log.exporter ?? log.message;
+			}
+		},
+		plugins: source === undefined
+			? []
+			: [{
+				name: 'consumer',
+				resolveId: id => (id === input ? input : null),
+				load: id => (id === input ? source : null),
+			}],
 	});
+	if (unresolved) {
+		const hint = isBuiltin(unresolved) ? ' For Node.js packages, use "pkg-size install" or "pkg-size publish".' : '';
+		throw new Error(`Cannot bundle for the browser: could not resolve "${unresolved}".${hint}`);
+	}
+	return result.output;
+};
+
+const whole = async (directory: string, entry: string) => {
+	const outputFiles = await bundle(directory, entry);
+	const chunk = outputFiles.find(file => file.type === 'chunk' && file.isEntry);
+	if (chunk?.type !== 'chunk') {
+		throw new Error(`No JavaScript entry for ${entry}`);
+	}
 	return {
-		exports: result.metafile.outputs['bundle.js'].exports,
-		outputFiles: result.outputFiles,
+		exports: chunk.exports,
+		outputFiles,
 	};
 };
 
-const sizes = (files: OutputFile[]) => {
+const sizes = (files: RolldownOutput['output']) => {
 	let size = 0;
 	let sizeGzip = 0;
 	let sizeBrotli = 0;
-	for (const { contents } of files) {
-		size += contents.length;
+	for (const file of files) {
+		const contents = file.type === 'chunk' ? file.code : file.source;
+		size += Buffer.byteLength(contents);
 		sizeGzip += zlib.gzipSync(contents).length;
 		sizeBrotli += zlib.brotliCompressSync(contents).length;
 	}
@@ -93,14 +108,7 @@ const measureImports = async (directory: string, entries: Entry[]) => {
 			statements.push(`export {${JSON.stringify(symbol)} as ${JSON.stringify(alias)}} from ${source};`);
 		}
 	}
-	const result = await build({
-		...buildOptions(directory),
-		stdin: {
-			contents: statements.join('\n'),
-			resolveDir: directory,
-		},
-	});
-	return sizes(result.outputFiles);
+	return sizes(await bundle(directory, path.join(directory, 'consumer.mjs'), statements.join('\n')));
 };
 
 const createSession = (directory: string, name: string) => {

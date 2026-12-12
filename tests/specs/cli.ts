@@ -8,6 +8,21 @@ import { definePackageJson } from '../utils/package-json.js';
 export default () => {
 	describe('CLI', () => {
 		describe('General', () => {
+			test('rejects unresolved browser imports instead of measuring a partial bundle', async () => {
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'node-only',
+						version: '1.0.0',
+						exports: './index.mjs',
+					}),
+					'index.mjs': 'export { readFile } from "node:fs";',
+				});
+				const result = await pkgSizeCli(fixture.path, ['bundle', '-p', 'npm', '--json']);
+				expect('exitCode' in result && result.exitCode).toBe(1);
+				expect(result.stdout).toBe('');
+				expect(result.stderr).toContain('Cannot bundle for the browser: could not resolve "node:fs"');
+			});
+
 			test('bundles selected imports together and checks Markdown without writing', async () => {
 				const marker = '<!-- pkg-size bundle .{a} .//sub{b} -p npm -->';
 				const end = '<!-- /pkg-size -->';
@@ -59,7 +74,7 @@ export default () => {
 				expect(interactive.stdout).toContain(`.:a, ./sub:b\n${result.size} B minified`);
 				expect(interactive.stdout).toContain('No exports selected');
 				const missing = await run('bundle', '.{missing}', '-p', 'npm');
-				expect(missing.stderr).toContain('No matching export');
+				expect(missing.stderr).toContain('"missing" is not exported');
 				const unknownFlag = await run('bundle', '.{a}', '--exports', 'a', '-p', 'npm');
 				expect(unknownFlag.stderr).toContain('Unknown flag');
 				const files = ['README.md', 'guide.md'];

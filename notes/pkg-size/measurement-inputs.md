@@ -12,7 +12,13 @@ The tarball and the sum of individually compressed files answer different questi
 
 Listing manifest keys would offer `./*` and `./private` for a package with `"./*": "./entries/*.js"` and `"./private": null`. With both `sub.js` and `private.js` installed under `entries`, `exports . -p npm --json` returned `"subpaths":["./sub"]` using `pkg-entry-points` 1.1.2.
 
-The [bundle session](../../src/bundle/index.ts) caches those candidates for one installation. Only [esbuild resolution](../esbuild/exports.md) determines whether a selected path works in the browser. If the list must guarantee browser compatibility, test conditional entries before treating discovery as validation.
+The [bundle session](../../src/bundle/index.ts) caches those candidates for one installation. Rolldown resolves the selected path for the browser. If the list must guarantee browser compatibility, test conditional entries before treating discovery as validation.
+
+## Browser measurements
+
+On 2026-12-13 with Node 26.15.0, `pnpm build` followed by `pnpm cli bundle` tried to bundle `pkg-size` itself. The [previous engine](../esbuild/exports.md) reported `Build failed with 73 errors` with esbuild 0.28.2. Switching engines does not make Node built-ins available in a browser. Rolldown 1.5.0 logged `UNRESOLVED_IMPORT` for `node:path` and continued, `treating it as an external dependency`. Reject that warning to avoid counting a partial bundle. The [CLI fixture](../../tests/specs/cli.ts) checks that an unresolved `node:fs` produces no JSON.
+
+To check the combined query below independently, save its three re-exports in one `consumer.mjs` alongside the pinned dependencies. With Rolldown 1.5.0, `await build({ input: './consumer.mjs', platform: 'browser', write: false, output: { format: 'esm', minify: true, codeSplitting: false } })` produced the same totals as the CLI: 53,684 UTF-8 bytes, 14,167 with `gzipSync` and 12,010 with `brotliCompressSync`. Compare measurements with the same engine and version.
 
 ## Bundle selector experiments
 
