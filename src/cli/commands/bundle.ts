@@ -1,17 +1,25 @@
 import { createInterface } from 'node:readline';
 import { cli } from 'cleye';
 import {
-	withBundle, measureBundleQuery, type BundleSession, type BundleQueryResult,
+	withBundle, prepareBundleQuery, type BundleSession, type BundleSizes, type BundleOptions,
 } from '../../bundle/index.js';
+import { withConsumer } from '../../install/consumer.js';
 import { parseBundleSelectors, moduleInstallSpec } from '../../bundle/selector.js';
 import { formatSize } from '../ui/format.js';
-import { packageManagerFlag } from '../flags.js';
+import { packageManagerFlag, SizeTypeValidator } from '../flags.js';
 
-const report = ({ size, sizeGzip, sizeBrotli }: Pick<BundleQueryResult, 'size' | 'sizeGzip' | 'sizeBrotli'>) => (
-	`${formatSize(size)} minified, ${formatSize(sizeGzip)} gzip, ${formatSize(sizeBrotli)} Brotli`
-);
+const report = ({ size, sizeGzip, sizeBrotli }: BundleSizes) => {
+	const parts = [`${formatSize(size)} minified`];
+	if (sizeGzip !== undefined) {
+		parts.push(`${formatSize(sizeGzip)} gzip`);
+	}
+	if (sizeBrotli !== undefined) {
+		parts.push(`${formatSize(sizeBrotli)} Brotli`);
+	}
+	return parts.join(', ');
+};
 
-const explore = async (session: BundleSession, subpath = '.') => {
+const explore = async (session: BundleSession, subpath: string, sizes: BundleOptions['sizes']) => {
 	let current = await session.discover(subpath);
 	const selected = new Map<string, {
 		entry: string;
@@ -74,7 +82,7 @@ const explore = async (session: BundleSession, subpath = '.') => {
 				}
 				const result = selected.size === 0
 					? undefined
-					: await session.measureImports([...selected.values()]);
+					: await session.measureImports([...selected.values()], sizes);
 				const size = result?.size ?? 0;
 				console.log([...selected.keys()].join(', ') || 'No exports selected');
 				console.log(`${result ? report(result) : '0 B'} (${size - previous} B change)`);
@@ -91,6 +99,11 @@ const bundle = () => cli({
 	parameters: ['[selectors...]'],
 	flags: {
 		packageManager: packageManagerFlag,
+		size: {
+			type: SizeTypeValidator,
+			description: 'Compression to include with minified bytes (raw, gzip, brotli)',
+			default: 'gzip' as const,
+		},
 		json: {
 			type: Boolean,
 			description: 'JSON output',
@@ -104,7 +117,10 @@ const bundle = () => cli({
 	help: { description: 'Measure a minified browser ESM bundle' },
 }, async (argv) => {
 	const selectors = argv._.selectors.length > 0 ? argv._.selectors : ['.'];
-	const { interactive, json, packageManager } = argv.flags;
+	const {
+		interactive, json, packageManager, size,
+	} = argv.flags;
+	const sizes = size === 'raw' ? [] : [size];
 	if (interactive) {
 		if (json) {
 			throw new Error('Use interactive mode without --json');
@@ -118,10 +134,13 @@ const bundle = () => cli({
 			throw new Error('Use interactive mode without braces');
 		}
 		const installSpec = moduleInstallSpec(bundleModule);
-		await withBundle(installSpec, { packageManager }, session => explore(session, subpath));
+		await withBundle(installSpec, { packageManager }, session => explore(session, subpath, sizes));
 		return;
 	}
-	const result = await measureBundleQuery(selectors, { packageManager });
+	const query = await prepareBundleQuery(selectors);
+	const result = await withConsumer(query.specs, { packageManager }, async ({ directory }) => (
+		query.measure(directory, sizes)
+	));
 	if (json) {
 		console.log(JSON.stringify(result));
 	} else {

@@ -16,14 +16,21 @@ type Consumer = {
 	installTime: number;
 };
 
-const prepareSpec = async (spec: string, directory: string) => {
+export const resolveSpec = (spec: string) => {
 	if (!spec || spec.startsWith('-')) {
 		throw new Error(`Invalid package spec: ${spec}`);
 	}
 	if (!path.isAbsolute(spec) && !/^(?:file:|\.{1,2}(?:[/\\]|$))/.test(spec) && (!spec.endsWith('.tgz') || spec.includes('://'))) {
 		return spec;
 	}
-	const source = path.resolve(spec.replace(/^file:/, ''));
+	return path.resolve(spec.replace(/^file:/, ''));
+};
+
+const prepareSpec = async (spec: string, directory: string) => {
+	const source = resolveSpec(spec);
+	if (!path.isAbsolute(source)) {
+		return source;
+	}
 	const stats = await fsp.stat(source);
 	if (!stats.isDirectory()) {
 		return source;

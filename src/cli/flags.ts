@@ -1,3 +1,18 @@
+export const sizeProperties = {
+	raw: 'size',
+	gzip: 'sizeGzip',
+	brotli: 'sizeBrotli',
+} as const;
+
+export type SizeType = keyof typeof sizeProperties;
+
+export const SizeTypeValidator = (value: string): SizeType => {
+	if (!Object.hasOwn(sizeProperties, value)) {
+		throw new Error(`Invalid size type: "${value}". Must be: raw, gzip, or brotli`);
+	}
+	return value as SizeType;
+};
+
 const packageManagers = ['npm', 'pnpm', 'yarn'] as const;
 
 type PackageManager = typeof packageManagers[number];

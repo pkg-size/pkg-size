@@ -1,19 +1,6 @@
 import { getPackageSize } from '../local/index.js';
 
-const sizeProperties = {
-	raw: 'size',
-	gzip: 'sizeGzip',
-	brotli: 'sizeBrotli',
-} as const;
-
-export type SizeType = keyof typeof sizeProperties;
-
-export const SizeTypeValidator = (value: string): SizeType => {
-	if (!Object.hasOwn(sizeProperties, value)) {
-		throw new Error(`Invalid size type: "${value}". Must be: raw, gzip, or brotli`);
-	}
-	return value as SizeType;
-};
+import { sizeProperties, type SizeType } from './flags.js';
 
 export const measurePublish = async (packagePath: string, size: SizeType, ignoreFiles?: string) => {
 	const distData = await getPackageSize(packagePath, {

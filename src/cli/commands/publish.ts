@@ -1,8 +1,7 @@
 import { cli } from 'cleye';
 import { underline, yellow, bold } from 'ansis';
-import {
-	measurePublish, SizeTypeValidator, type SizeType,
-} from '../measure-publish.js';
+import { measurePublish } from '../measure-publish.js';
+import { SizeTypeValidator, type SizeType } from '../flags.js';
 import type { FileEntry } from '../../local/types.js';
 import { amberEarth, orange } from '../ui/colors.js';
 import { formatSize } from '../ui/format.js';

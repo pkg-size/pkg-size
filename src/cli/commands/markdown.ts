@@ -2,15 +2,16 @@ import fsp from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { cli } from 'cleye';
 import { findComments } from 'gfm-comments';
-import { measureBundleQuery } from '../../bundle/index.js';
-import { getInstallSize } from '../../install/index.js';
+import { prepareBundleQuery } from '../../bundle/index.js';
+import { resolveSpec, withConsumer } from '../../install/consumer.js';
+import { detectPackageManager } from '../../utils/package-manager.js';
 import { analyzeNodeModules } from '../../install/analyze-node-modules.js';
 import { getPackageSize } from '../../local/index.js';
 import { formatSize } from '../ui/format.js';
-import { PackageManagerType } from '../flags.js';
-import { measurePublish, SizeTypeValidator } from '../measure-publish.js';
+import { PackageManagerType, SizeTypeValidator, sizeProperties } from '../flags.js';
+import { measurePublish } from '../measure-publish.js';
 
-const measure = async (query: string) => {
+const prepare = async (query: string) => {
 	const [operation, ...args] = query.trim().split(/\s+/);
 	const { positionals, values } = parseArgs({
 		args,
@@ -35,27 +36,36 @@ const measure = async (query: string) => {
 		}
 	}
 	const manager = values['package-manager'];
-	const packageManager = manager === undefined ? undefined : PackageManagerType(manager);
-	const [spec = '.'] = positionals;
+	const packageManager = manager === undefined
+		? detectPackageManager()
+		: PackageManagerType(manager);
+	const specs = positionals.length > 0 ? positionals : ['.'];
+	const [spec] = specs;
 	if ((operation === 'publish' || operation === 'analyze') && positionals.length > 1) {
 		throw new Error(`Expected one package: ${query}`);
 	}
 	switch (operation) {
 		case 'install': {
-			const result = await getInstallSize(positionals.length > 0 ? positionals : ['.'], {
+			return {
+				query,
 				packageManager,
-			});
-			return result.totalSize;
+				specs: specs.map(resolveSpec),
+				size: 'raw' as const,
+			};
 		}
 		case 'bundle': {
-			const size = values.size ?? 'size';
-			if (!['size', 'gzip', 'brotli'].includes(size)) {
-				throw new Error(`Unknown bundle size: ${size}`);
-			}
-			const result = await measureBundleQuery(positionals.length > 0 ? positionals : ['.'], {
+			const size = SizeTypeValidator(values.size === 'size' ? 'raw' : values.size ?? 'raw');
+			const bundle = await prepareBundleQuery(specs);
+			return {
+				query,
 				packageManager,
-			});
-			return size === 'gzip' ? result.sizeGzip : (size === 'brotli' ? result.sizeBrotli : result.size);
+				specs: bundle.specs,
+				size,
+				bundle: {
+					selectors: JSON.stringify(specs),
+					measure: bundle.measure,
+				},
+			};
 		}
 		case 'publish': {
 			if (values.size !== undefined) {
@@ -75,8 +85,44 @@ const measure = async (query: string) => {
 	}
 };
 
-const interpolate = async (source: string, sizes: Map<string, string>) => {
-	let output = '';
+const measure = async (queries: Set<string>) => {
+	const sizes = new Map<string, string>();
+	const pending = [];
+	for (const query of queries) {
+		const result = await prepare(query);
+		if (typeof result === 'number') {
+			sizes.set(query, formatSize(result));
+		} else {
+			pending.push(result);
+		}
+	}
+	// Keep install order and versions intact. Dispose each project before starting the next.
+	const projects = Map.groupBy(pending, item => JSON.stringify([item.packageManager, item.specs]));
+	for (const items of projects.values()) {
+		const [{ specs, packageManager }] = items;
+		await withConsumer(specs, { packageManager }, async ({ directory }) => {
+			for (const group of Map.groupBy(items, item => item.bundle?.selectors).values()) {
+				const { bundle } = group[0];
+				if (!bundle) {
+					const { totalSize } = await analyzeNodeModules(directory);
+					for (const { query } of group) {
+						sizes.set(query, formatSize(totalSize));
+					}
+					continue;
+				}
+				const requested = group.map(item => item.size).filter(size => size !== 'raw');
+				const result = await bundle.measure(directory, requested);
+				for (const { query, size } of group) {
+					sizes.set(query, formatSize(result[sizeProperties[size]]!));
+				}
+			}
+		});
+	}
+	return sizes;
+};
+
+const markers = (source: string) => {
+	const matches = [];
 	let offset = 0;
 	let query: string | undefined;
 	for (const {
@@ -89,23 +135,23 @@ const interpolate = async (source: string, sizes: Map<string, string>) => {
 		const [, closing, contents] = marker;
 		if (!closing && !query && contents) {
 			query = contents;
-			output += source.slice(offset, end);
+			offset = end;
 			continue;
 		}
 		if (!closing || !query || contents) {
 			throw new Error(`Invalid measurement marker: ${source.slice(start, end)}`);
 		}
-		if (!sizes.has(query)) {
-			sizes.set(query, formatSize(await measure(query)));
-		}
-		output += sizes.get(query);
-		offset = start;
+		matches.push({
+			query,
+			start: offset,
+			end: start,
+		});
 		query = undefined;
 	}
 	if (query) {
 		throw new Error(`Missing closing marker for ${query}`);
 	}
-	return output + source.slice(offset);
+	return matches;
 };
 
 const markdown = () => cli({
@@ -118,11 +164,30 @@ const markdown = () => cli({
 	},
 	help: { description: 'Update or check size measurements in Markdown files' },
 }, async (argv) => {
-	const sizes = new Map<string, string>();
-	const changes = [];
+	const files = [];
+	const queries = new Set<string>();
 	for (const file of new Set(argv._.files)) {
 		const source = await fsp.readFile(file, 'utf8');
-		const updated = await interpolate(source, sizes);
+		const matches = markers(source);
+		files.push({
+			file,
+			source,
+			matches,
+		});
+		for (const { query } of matches) {
+			queries.add(query);
+		}
+	}
+	const sizes = await measure(queries);
+	const changes = [];
+	for (const { file, source, matches } of files) {
+		let updated = '';
+		let offset = 0;
+		for (const { query, start, end } of matches) {
+			updated += source.slice(offset, start) + sizes.get(query);
+			offset = end;
+		}
+		updated += source.slice(offset);
 		if (source !== updated) {
 			changes.push({
 				file,

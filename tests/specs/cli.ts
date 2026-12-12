@@ -16,19 +16,27 @@ export default () => {
 						exports: {
 							'.': './index.mjs',
 							'./missing': './missing.mjs',
+							'./native': './native.mjs',
 						},
 					}),
 					'index.mjs': 'export { readFile } from "node:fs"; export { join } from "path";',
 					'missing.mjs': 'import "missing-package";',
+					'native.mjs': 'import "./binding.node";',
+					'binding.node': Buffer.from([255]),
 				});
 				const whole = await pkgSizeCli(fixture.path, ['bundle', '-p', 'npm', '--json']);
 				const bundle = JSON.parse(whole.stdout);
 				expect(bundle.exports).toEqual(['join', 'readFile']);
 				expect(bundle.size).toBeGreaterThan(0);
+				expect(bundle.sizeGzip).toBeGreaterThan(0);
+				expect(bundle).not.toHaveProperty('sizeBrotli');
 				const result = await pkgSizeCli(fixture.path, ['bundle', './/missing', '-p', 'npm', '--json']);
 				expect('exitCode' in result && result.exitCode).toBe(1);
 				expect(result.stdout).toBe('');
 				expect(result.stderr).toContain('could not resolve "missing-package"');
+				const native = await pkgSizeCli(fixture.path, ['bundle', './/native', '-p', 'npm', '--json']);
+				expect(native.stdout).toBe('');
+				expect(native.stderr).toContain('native Node.js addon "binding.node"');
 			});
 
 			test('bundles selected imports together and checks Markdown without writing', async () => {
@@ -77,9 +85,16 @@ export default () => {
 				]);
 				expect(result.size).toBeLessThan(100);
 				expect(result.sizeGzip).toBeGreaterThan(0);
-				expect(result.sizeBrotli).toBeGreaterThan(0);
-				const interactive = await pkgSizeCli(fixture.path, ['bundle', '.', '-i', '-p', 'npm'], '1\ncd ./sub\n1\n1\ncd .\n1\nq\n');
+				expect(result).not.toHaveProperty('sizeBrotli');
+				const raw = await run('bundle', '.{a}', './/sub{b}', '-p', 'npm', '--size', 'raw', '--json');
+				expect(JSON.parse(raw.stdout)).toEqual({
+					entries: result.entries,
+					size: result.size,
+				});
+				const interactive = await pkgSizeCli(fixture.path, ['bundle', '.', '-i', '-p', 'npm', '--size', 'brotli'], '1\ncd ./sub\n1\n1\ncd .\n1\nq\n');
 				expect(interactive.stdout).toContain(`.:a, ./sub:b\n${result.size} B minified`);
+				expect(interactive.stdout).toContain(' Brotli');
+				expect(interactive.stdout).not.toContain(' gzip');
 				expect(interactive.stdout).toContain('No exports selected');
 				const missing = await run('bundle', '.{missing}', '-p', 'npm');
 				expect(missing.stderr).toContain('"missing" is not exported');
@@ -190,8 +205,15 @@ export default () => {
 				});
 				const run = (...args: string[]) => pkgSizeCli(fixture.path, args);
 				const cli = await run('bundle', '.{a}', './/sub{b}', '-p', 'npm', '--json');
-				const cliSize = JSON.parse(cli.stdout).size;
-				await run('markdown', 'README.md');
+				const { size: cliSize, sizeGzip } = JSON.parse(cli.stdout);
+				const compressed = await run('bundle', '.{a}', './/sub{b}', '-p', 'npm', '--size', 'brotli', '--json');
+				const brotli = JSON.parse(compressed.stdout);
+				expect(brotli.sizeBrotli).toBeGreaterThan(0);
+				expect(brotli).not.toHaveProperty('sizeGzip');
+				const marker = (size: string, value = '?') => `<!-- pkg-size bundle .{a} .//sub{b} -p npm --size ${size} -->${value}<!-- /pkg-size -->`;
+				await fsp.writeFile(`${fixture.path}/sizes.md`, `${marker('gzip')} ${marker('brotli')}`);
+				await run('markdown', 'README.md', 'sizes.md');
+				expect(await fsp.readFile(`${fixture.path}/sizes.md`, 'utf8')).toBe(`${marker('gzip', `${sizeGzip} B`)} ${marker('brotli', `${brotli.sizeBrotli} B`)}`);
 				expect(await fsp.readFile(`${fixture.path}/README.md`, 'utf8')).toBe(`Size: <!-- pkg-size bundle .{a} .//sub{b} -p npm -->${cliSize} B<!-- /pkg-size -->`);
 				const malformed = await run('markdown', 'malformed.md');
 				expect(malformed.stderr).toContain('Malformed bundle selector');

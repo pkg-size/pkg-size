@@ -96,9 +96,13 @@ For local packages, use `//` between the directory and its exported subpath. For
 
 `exports` lists the names Rolldown can discover statically, including `default`. CommonJS packages may expose only `default`. The subpath list expands wildcard patterns against installed files. It can include entries for other environments, so a listed subpath may not bundle for the browser.
 
-JSON reports `size` (minified), `sizeGzip` and `sizeBrotli` in bytes. A single entry has `entry` and `exports` fields. Multiple entries put those fields in an `entries` array with one set of totals for the bundle.
+`bundle` reports minified and gzip sizes by default. Use `--size brotli` for Brotli instead of gzip, or `--size raw` to skip compression. These options also apply in interactive mode.
+
+JSON always includes `size` (minified bytes). It includes `sizeGzip` or `sizeBrotli` only when calculated. A single entry has `entry` and `exports` fields. Multiple entries put those fields in an `entries` array with one set of totals for the bundle.
 
 The Node API exposes `getExports(spec, { subpath })` and `getBundleSize(spec, { subpath, exports: ['format', 'parse'] })`. For literal braces in a subpath, use `getBundleSize('pkg', { subpath: './a{b}' })`. The CLI and Markdown reserve braces for export lists.
+
+Pass `sizes: ['gzip', 'brotli']` to `getBundleSize` to measure both formats in one build, or `sizes: []` for minified bytes only.
 
 In interactive mode, enter export numbers separated by spaces to toggle them. Each change shows the combined sizes and the change in minified bytes. Use `/text` to filter, `/` to list all names, `paths` to list subpaths, `cd ./format` or `cd .` to change entries without losing selections, and `q` to finish.
 
@@ -118,7 +122,7 @@ pkg-size markdown README.md docs/sizes.md
 pkg-size markdown README.md docs/sizes.md --check
 ```
 
-File paths and package paths are relative to the working directory. Marker arguments are whitespace-separated and do not use a shell. Identical queries run once across all files.
+File paths and package paths are relative to the working directory. Marker arguments are whitespace-separated and do not use a shell. Identical queries run once across all files. `install` and `bundle` markers share an installation when they use the same package manager and package specs in the same order. Markers with the same bundle selectors share one build across compression formats.
 
 Use `install` for installed bytes, `analyze` for an existing project's dependencies, or `bundle` for minified output (`--size gzip` or `--size brotli` for compression). A `publish` marker measures the local tarball. Add `--size raw`, `--size gzip`, or `--size brotli` to sum individual file sizes instead.
 

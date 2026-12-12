@@ -37,6 +37,12 @@ All columns are medians in milliseconds from the paired rounds. The first two co
 | `rolldown@1.5.0` | 353 | 156 | 2.7 | 176.2 |
 | `.` (local pkg-size) | 695 | 224 | 6.5 | 456.0 |
 
+## Gzip default
+
+On 2026-12-13, three more rounds with the compiled CLI and the timing preload (no bypass) gave a median of 193 ms across the same 18 successful queries. TypeScript took 567 ms and webpack took 570 ms. The [bundle implementation](../../src/bundle/index.ts) skipped Brotli in every default run. All 17 successful registry queries matched the baseline JSON after removing `sizeBrotli`. The local package changed because the build itself changed. These rounds ran separately from the baseline, so use the paired experiment above to isolate the effect of Brotli.
+
+With `react@19.2.0`, tracing `gzipSync` and `brotliCompressSync` around `getBundleSize` showed no calls for `sizes: []`, only Brotli for `['brotli']`, and both for `['gzip', 'brotli']` (7,822 minified, 3,039 gzip and 2,690 Brotli bytes). See the [CLI and Markdown tests](../../tests/specs/cli.ts) for the output contract.
+
 ## Installation cost
 
 For a separate spot check, resolve `node -p process.execPath` before setting `pnpm_config_store_dir` and `pnpm_config_cache_dir` to new directories per query. Invoke that executable directly twice with the normal preload. This excludes provisioning Node itself. Time the pnpm child from `spawn` to `close`.
@@ -48,6 +54,10 @@ For a separate spot check, resolve `node -p process.execPath` before setting `pn
 | Lucide | 1268 / 337 | 1018 / 103 |
 
 These are single pairs. Network conditions and transitive versions can change between runs. The Lucide selection emitted only 4,252 minified bytes, so output size alone is a poor predictor of first-run latency.
+
+In the gzip-default runs, `lucide-react@0.545.0{Search,Menu}` took 356 ms at the median, including 112 ms in pnpm and less than 1 ms in gzip. To isolate repeated builds, call `prepareBundleQuery` with that selector and time six sequential `query.measure(directory, [])` calls inside one `withConsumer(query.specs, { packageManager: 'pnpm' }, ...)` callback using `node --import tsx`. The calls took 160, 37, 34, 35, 34 and 35 ms. This excludes installation and cleanup. It does not distinguish Rolldown startup from filesystem caching.
+
+The [Markdown command](../../src/cli/commands/markdown.ts) groups by package manager and ordered install specs so unrelated queries cannot supply each other's missing dependencies. To check reuse, log pnpm arguments through a `PATH` wrapper and run `pkg-size markdown a.md b.md` with `-p pnpm` on each marker. Put `install react@19.2.0` and `bundle react@19.2.0` in the first file, then `bundle react@19.2.0 --size gzip`, `bundle react@19.2.0{default}` and `bundle react@18.3.1` in the second. The only calls were `install --ignore-scripts react@19.2.0` and `install --ignore-scripts react@18.3.1`.
 
 ## Browser build failures
 

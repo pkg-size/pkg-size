@@ -11,6 +11,9 @@ import { parseBundleSelectors, moduleInstallSpec, type BundleModule } from './se
 export type BundleOptions = InstallSizeOptions & {
 	subpath?: string;
 	exports?: string[];
+
+	/** Minified bytes are always included. Defaults to gzip. */
+	sizes?: readonly ('size' | 'gzip' | 'brotli')[];
 };
 
 const importPath = (name: string, subpath = '.') => {
@@ -40,19 +43,29 @@ const bundle = async (directory: string, input: string, source?: string) => {
 		onLog: (_level, log) => {
 			// Rolldown otherwise leaves missing dependencies outside the measured bundle.
 			if (log.code === 'UNRESOLVED_IMPORT') {
-				unresolved ??= log.exporter ?? log.message;
+				const importer = log.id?.split('node_modules/').at(-1);
+				unresolved ??= `"${log.exporter ?? log.message}"${importer ? ` from ${importer}` : ''}`;
 			}
 		},
-		plugins: source === undefined
-			? []
-			: [{
-				name: 'consumer',
-				resolveId: id => (id === input ? input : null),
-				load: id => (id === input ? source : null),
-			}],
+		plugins: [{
+			name: 'consumer',
+			resolveId: {
+				filter: { id: /consumer\.mjs$/ },
+				handler: id => (source !== undefined && id === input ? input : null),
+			},
+			load: {
+				filter: { id: /(?:consumer\.mjs|\.node)$/ },
+				handler: (id) => {
+					if (id.endsWith('.node')) {
+						throw new Error(`Cannot bundle native Node.js addon "${path.basename(id)}" for the browser.`);
+					}
+					return id === input ? source : null;
+				},
+			},
+		}],
 	});
 	if (unresolved) {
-		throw new Error(`Cannot bundle for the browser: could not resolve "${unresolved}".`);
+		throw new Error(`Cannot bundle for the browser: could not resolve ${unresolved}. Check missing dependencies and optional peers.`);
 	}
 	return result.output;
 };
@@ -69,21 +82,31 @@ const whole = async (directory: string, entry: string) => {
 	};
 };
 
-const sizes = (files: RolldownOutput['output']) => {
-	let size = 0;
-	let sizeGzip = 0;
-	let sizeBrotli = 0;
+export type BundleSizes = {
+	size: number;
+	sizeGzip?: number;
+	sizeBrotli?: number;
+};
+
+const sizes = (files: RolldownOutput['output'], requested: BundleOptions['sizes'] = ['gzip']) => {
+	const result: BundleSizes = { size: 0 };
+	if (requested.includes('gzip')) {
+		result.sizeGzip = 0;
+	}
+	if (requested.includes('brotli')) {
+		result.sizeBrotli = 0;
+	}
 	for (const file of files) {
 		const contents = file.type === 'chunk' ? file.code : file.source;
-		size += Buffer.byteLength(contents);
-		sizeGzip += zlib.gzipSync(contents).length;
-		sizeBrotli += zlib.brotliCompressSync(contents).length;
+		result.size += Buffer.byteLength(contents);
+		if (result.sizeGzip !== undefined) {
+			result.sizeGzip += zlib.gzipSync(contents).length;
+		}
+		if (result.sizeBrotli !== undefined) {
+			result.sizeBrotli += zlib.brotliCompressSync(contents).length;
+		}
 	}
-	return {
-		size,
-		sizeGzip,
-		sizeBrotli,
-	};
+	return result;
 };
 
 type Entry = {
@@ -91,7 +114,7 @@ type Entry = {
 	exports: string[];
 };
 
-const measureImports = async (directory: string, entries: Entry[]) => {
+const measureImports = async (directory: string, entries: Entry[], requested: BundleOptions['sizes']) => {
 	const aliases = new Set<string>();
 	const statements: string[] = [];
 	for (const { entry, exports: names } of entries) {
@@ -108,7 +131,7 @@ const measureImports = async (directory: string, entries: Entry[]) => {
 			statements.push(`export {${JSON.stringify(symbol)} as ${JSON.stringify(alias)}} from ${source};`);
 		}
 	}
-	return sizes(await bundle(directory, path.join(directory, 'consumer.mjs'), statements.join('\n')));
+	return sizes(await bundle(directory, path.join(directory, 'consumer.mjs'), statements.join('\n')), requested);
 };
 
 const createSession = (directory: string, name: string) => {
@@ -127,14 +150,14 @@ const createSession = (directory: string, name: string) => {
 		};
 	};
 
-	const measure = async ({ subpath, exports: selection }: BundleOptions = {}) => {
+	const measure = async ({ subpath, exports: selection, sizes: requested }: BundleOptions = {}) => {
 		const entry = importPath(name, subpath);
 		if (!selection) {
 			const result = await whole(directory, entry);
 			return {
 				entry,
 				exports: result.exports,
-				...sizes(result.outputFiles),
+				...sizes(result.outputFiles, requested),
 			};
 		}
 		const names = [...new Set(selection)];
@@ -148,30 +171,34 @@ const createSession = (directory: string, name: string) => {
 		return {
 			entry,
 			exports: names,
-			...await measureImports(directory, entries),
+			...await measureImports(directory, entries, requested),
 		};
 	};
 	return {
 		discover,
 		measure,
-		measureImports: (entries: Entry[]) => measureImports(directory, entries),
+		measureImports: (entries: Entry[], requested: BundleOptions['sizes']) => measureImports(directory, entries, requested),
 	};
 };
 
 export type BundleSession = ReturnType<typeof createSession>;
 
-export const withBundle = <T>(
-	spec: string,
-	options: InstallSizeOptions,
-	run: (session: BundleSession) => Promise<T>,
-) => withConsumer([spec], options, async ({ directory }) => {
+const installedSession = async (directory: string, spec: string) => {
 	const consumer = await readManifest(directory);
 	const [name] = Object.keys(consumer.dependencies ?? {});
 	if (!name) {
 		throw new Error(`Could not identify installed package: ${spec}`);
 	}
-	return run(createSession(directory, name));
-});
+	return createSession(directory, name);
+};
+
+export const withBundle = <T>(
+	spec: string,
+	options: InstallSizeOptions,
+	run: (session: BundleSession) => Promise<T>,
+) => withConsumer([spec], options, async ({ directory }) => (
+	run(await installedSession(directory, spec))
+));
 
 export const getBundleSize = (spec: string, options: BundleOptions = {}) => (
 	withBundle(spec, options, session => session.measure(options))
@@ -195,39 +222,49 @@ const moduleName = async ({ kind, key }: BundleModule) => {
 	return name;
 };
 
-export const measureBundleQuery = async (selectors: string[], options: InstallSizeOptions) => {
+export const prepareBundleQuery = async (selectors: string[]) => {
 	const modules = parseBundleSelectors(selectors);
+	const specs = modules.map(moduleInstallSpec);
 	const [first] = modules;
 	if (modules.length === 1 && first.entries.size === 1) {
 		const [[subpath, names]] = first.entries;
-		return getBundleSize(moduleInstallSpec(first), {
-			...options,
-			subpath,
-			exports: names && [...names],
-		});
+		return {
+			specs,
+			measure: async (directory: string, requested: BundleOptions['sizes']) => {
+				const session = await installedSession(directory, specs[0]);
+				return session.measure({
+					sizes: requested,
+					subpath,
+					exports: names && [...names],
+				});
+			},
+		};
 	}
 	const names = await Promise.all(modules.map(moduleName));
 	if (new Set(names).size !== names.length) {
 		throw new Error('Cannot combine different sources for the same package name');
 	}
-	return withConsumer(modules.map(moduleInstallSpec), options, async ({ directory }) => {
-		const entries: Entry[] = [];
-		for (const [index, group] of modules.entries()) {
-			for (const [subpath, selection] of group.entries) {
-				const entry = importPath(names[index], subpath);
-				// `export *` would omit defaults and drop conflicting names.
-				const { exports } = selection ? { exports: [...selection] } : await whole(directory, entry);
-				entries.push({
-					entry,
-					exports,
-				});
-			}
-		}
-		return {
-			entries,
-			...await measureImports(directory, entries),
-		};
-	});
+	return {
+		specs,
+		measure: (directory: string, requested: BundleOptions['sizes']) => measureCombined(directory, modules, names, requested),
+	};
 };
 
-export type BundleQueryResult = Awaited<ReturnType<typeof measureBundleQuery>>;
+const measureCombined = async (directory: string, modules: BundleModule[], names: string[], requested: BundleOptions['sizes']) => {
+	const entries: Entry[] = [];
+	for (const [index, group] of modules.entries()) {
+		for (const [subpath, selection] of group.entries) {
+			const entry = importPath(names[index], subpath);
+			// `export *` would omit defaults and drop conflicting names.
+			const { exports } = selection ? { exports: [...selection] } : await whole(directory, entry);
+			entries.push({
+				entry,
+				exports,
+			});
+		}
+	}
+	return {
+		entries,
+		...await measureImports(directory, entries, requested),
+	};
+};
