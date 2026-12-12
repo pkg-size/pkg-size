@@ -33,9 +33,15 @@ The [published cleye manifest](https://registry.npmjs.org/cleye/3.0.0-beta.2) de
 
 ## Build compatibility
 
-Keep the [build target](../../package.json) at the oldest supported Node version. On 2026-12-12, building with Node 26.15.0 and pkgroll 2.29.1 without `--target=node22.22.2` preserved `await using` in the [consumer](../../src/install/consumer.ts). On Node 22.22.2, `node --check dist/consumer-*.cjs` reported `SyntaxError: Unexpected identifier 'o'`. Adding the target and rebuilding changed `CI=1 NO_COLOR=1 pnpm test` from `20 failed` to `585 passed`. The [test harness](../../tests/index.ts) runs the CLI on Node 22.22.2, 24.15.0 and 26.15.0. In-process API tests use the host Node version.
+Keep the [build target](../../package.json) at the oldest supported Node version. On 2026-12-12, building with Node 26.15.0 and pkgroll 2.29.1 without `--target=node22.22.2` preserved `await using` in the [consumer](../../src/install/consumer.ts). On Node 22.22.2, `node --check dist/consumer-*.cjs` reported `SyntaxError: Unexpected identifier 'o'`. Adding the target and rebuilding changed `CI=1 NO_COLOR=1 pnpm test` from `20 failed` to `585 passed` under the previous test harness.
+
+The old harness changed only the CLI executable, so it repeated API tests on the same host runtime. The [CI matrix](../../.github/workflows/test.yml) now selects Node before starting the [test suite](../../tests/index.ts). The [CLI helper](../../tests/utils/pkg-size.ts) uses the same executable as the API tests. On 2026-12-12, `CI=1 NO_COLOR=1 pnpm test` printed `196 passed` separately on Node 22.22.2, 24.15.0 and 26.15.0 with pnpm 12.29.0.
 
 With pnpm 12.29.0, installing TypeScript 7.0.2 as `typescript` made `pnpm lint` report `typescript-eslint does not support TS 7.0.` The `typescript7` alias supplies `tsc` (`pnpm exec tsc -v` printed `Version 7.0.2`). The `typescript` alias supplies the TypeScript 6.0.2 compiler API to lintroll and pkgroll. Remove the split when both `pnpm lint` and `pnpm build` work with TypeScript 7 alone.
+
+## PR size reports
+
+[pkg-size/action v1.1.1](https://github.com/pkg-size/action/blob/v1.1.1/src/lib/build-ref.js#L62-L75) installs `pkg-size` globally without a version and parses the output of `pkg-size --json`. Once npm's `latest` tag points to v3, pinning the action alone cannot preserve that command. On 2026-12-12 with Node 26.15.0, `node dist/cli/index.cjs --json` exited 1 with `Error: Unknown flag: --json.` The [publish command](../../src/cli/commands/publish.ts) accepts `pkg-size publish --json`.
 
 ## Audit scope
 

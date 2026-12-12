@@ -148,7 +148,7 @@ Size type to display. Options: `raw`, `gzip`, or `brotli`. (default: `raw`)
 Sort list by `name` or `size` (default: `size`)
 
 #### -i, --ignore-files \<glob\>
-Glob to ignore files from list. Total size will still include them.
+Exclude matching files from the file list, file size total, and tarball estimate.
 
 <hr>
 </details>
