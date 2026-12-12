@@ -192,13 +192,17 @@ export const pickExports = async ({
 		}
 	};
 
+	let result: Outcome | undefined;
 	const discover = (target: string) => {
 		track(session.discover(target).then(
-			(result) => {
-				finishLoad(state, target, {
+			(discovered) => {
+				const effect = finishLoad(state, target, {
 					status: 'loaded',
-					exports: result.exports,
+					exports: discovered.exports,
 				});
+				if (effect.type === 'selection' && result !== 'abort') {
+					requestMeasurement();
+				}
 			},
 			(error: unknown) => {
 				finishLoad(state, target, {
@@ -231,7 +235,6 @@ export const pickExports = async ({
 	};
 	const onSignal = () => resolve('abort');
 
-	let result: Outcome;
 	let failure: PromiseRejectedResult | undefined;
 	try {
 		using active = openTerminal(input, output);
@@ -249,8 +252,13 @@ export const pickExports = async ({
 			process.stderr.write('Waiting for running builds to finish…\n');
 		}
 		// Builds read the install directory, which the caller disposes after this returns
-		const settled = await Promise.allSettled(tasks);
-		failure = settled.find(item => item.status === 'rejected');
+		// A pending select-all can start a measurement after discovery completes.
+		while (tasks.size > 0) {
+			const pending = [...tasks];
+			tasks.clear();
+			const settled = await Promise.allSettled(pending);
+			failure ??= settled.find(item => item.status === 'rejected');
+		}
 	}
 	if (failure) {
 		throw failure.reason;

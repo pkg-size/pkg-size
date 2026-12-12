@@ -160,15 +160,37 @@ export default () => {
 			]);
 
 			// Collapsing hides cells but keeps the selection
-			press(state, `${keys.up} `);
+			press(state, `${keys.up}\r`);
 			expect(describeRows(state).at(-1)).toBe('# ./locale');
 			expect(state.selected.size).toBe(2);
-			press(state, ' ');
-			expect(press(state, `${keys.down} `)).toStrictEqual([{ type: 'none' }, { type: 'selection' }]);
+			expect(press(state, ' ')).toStrictEqual([{ type: 'selection' }]);
+			expect(selectionEntries(state).at(-1)).toStrictEqual({
+				entry: 'pkg/locale',
+				exports: ['enUS', 'ja'],
+			});
+			expect(describeRows(state).at(-1)).toBe('# ./locale');
+			expect(press(state, ' ')).toStrictEqual([{ type: 'selection' }]);
 			expect(selectionEntries(state)).toStrictEqual([{
 				entry: 'pkg',
 				exports: ['add'],
 			}]);
+		});
+
+		test('can cancel select all during discovery without loading the section twice', () => {
+			const state = createState();
+			expect(press(state, '\t  ')).toStrictEqual([
+				{ type: 'none' },
+				{
+					type: 'discover',
+					subpath: './fp',
+				},
+				{ type: 'none' },
+			]);
+			finishLoad(state, './fp', {
+				status: 'loaded',
+				exports: ['a', 'b'],
+			});
+			expect(selectionEntries(state)).toStrictEqual([]);
 		});
 
 		test('retries a failed discovery', () => {
@@ -265,6 +287,46 @@ export default () => {
 			const focusRow = wide.findIndex(row => row.kind === 'items' && row.cells.some(cell => cell.name === state.focus.name));
 			expect(focusRow).toBeGreaterThanOrEqual(state.scrollTop);
 			expect(focusRow).toBeLessThan(state.scrollTop + size.viewportHeight);
+		});
+
+		test('finishing immediately after select all waits for discovery and its measurement', async () => {
+			const input = Object.assign(new PassThrough(), { setRawMode: () => {} });
+			const output = new PassThrough();
+			const discovery = Promise.withResolvers<{ exports: string[] }>();
+			const build = Promise.withResolvers<BundleSizes>();
+			const session = {
+				name: 'pkg',
+				discover: async (subpath: string) => (subpath === '.'
+					? {
+						exports: ['a'],
+						subpaths: ['./sub'],
+					}
+					: discovery.promise),
+				measureImports: () => build.promise,
+			} as unknown as BundleSession;
+			const picking = pickExports({
+				session,
+				subpath: '.',
+				sizes: ['gzip'],
+				title: 'pkg',
+				input: input as unknown as ReadStream,
+				output: output as unknown as WriteStream,
+			});
+			await tick();
+			input.write('\t q');
+			await tick();
+			discovery.resolve({ exports: ['b', 'c'] });
+			await tick();
+			build.resolve({ size: 42 });
+			expect(await picking).toStrictEqual({
+				type: 'finish',
+				minify: true,
+				selection: [{
+					entry: 'pkg/sub',
+					exports: ['b', 'c'],
+				}],
+				sizes: { size: 42 },
+			});
 		});
 
 		test('coalesces measurements, ignores stale results, and drains before returning', async () => {

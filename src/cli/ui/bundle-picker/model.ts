@@ -10,7 +10,10 @@ const MAX_NAME_WIDTH = 40;
 
 export type Load =
 	| { status: 'idle' }
-	| { status: 'loading' }
+	| {
+		status: 'loading';
+		selectAll: boolean;
+	}
 	| {
 		status: 'loaded';
 		exports: string[];
@@ -326,27 +329,53 @@ const jumpSection = (state: PickerState, rows: Row[], position: Position, delta:
 	setFocus(state, rows[target], -1);
 };
 
-const activate = (state: PickerState, rows: Row[], position: Position): Effect => {
-	const row = rows[position.row];
-	if (row.kind === 'items') {
-		const { name } = row.cells[position.cell];
-		const key = selectionKey(row.section.subpath, name);
-		if (!state.selected.delete(key)) {
+export const allSelected = (state: PickerState, subpath: string, names: string[]) => (
+	names.length > 0 && names.every(name => state.selected.has(selectionKey(subpath, name)))
+);
+
+const toggleExports = (state: PickerState, subpath: string, names: string[]): Effect => {
+	if (!names.length) {
+		return none;
+	}
+	const clear = allSelected(state, subpath, names);
+	for (const name of names) {
+		const key = selectionKey(subpath, name);
+		if (clear) {
+			state.selected.delete(key);
+		} else {
 			state.selected.set(key, {
-				subpath: row.section.subpath,
+				subpath,
 				name,
 			});
 		}
-		return { type: 'selection' };
+	}
+	return { type: 'selection' };
+};
+
+const activate = (state: PickerState, rows: Row[], position: Position, key: 'space' | 'enter'): Effect => {
+	const row = rows[position.row];
+	if (row.kind === 'items') {
+		const { name } = row.cells[position.cell];
+		return toggleExports(state, row.section.subpath, [name]);
 	}
 	const { section } = row;
 	if (section.load.status === 'idle' || section.load.status === 'error') {
-		section.load = { status: 'loading' };
-		section.expanded = true;
+		section.load = {
+			status: 'loading',
+			selectAll: key === 'space',
+		};
+		section.expanded = key === 'enter';
 		return {
 			type: 'discover',
 			subpath: section.subpath,
 		};
+	}
+	if (key === 'space') {
+		if (section.load.status === 'loading') {
+			section.load.selectAll = !section.load.selectAll;
+			return none;
+		}
+		return toggleExports(state, section.subpath, section.load.exports);
 	}
 	section.expanded = !section.expanded;
 	return none;
@@ -360,7 +389,7 @@ const navigate = (state: PickerState, key: Key, view: View): Effect => {
 		return none;
 	}
 	if (key.name === 'space' || key.name === 'enter') {
-		return activate(state, rows, position);
+		return activate(state, rows, position, key.name);
 	}
 	const page = Math.max(1, view.viewportHeight - 1);
 	const vertical: Partial<Record<Key['name'], number>> = {
@@ -469,9 +498,12 @@ export const finishLoad = (
 	load: Load & { status: 'loaded' | 'error' },
 ) => {
 	const section = state.sections.find(item => item.subpath === subpath);
-	if (section) {
-		section.load = load;
+	if (!section || section.load.status !== 'loading') {
+		return none;
 	}
+	const { selectAll } = section.load;
+	section.load = load;
+	return selectAll && load.status === 'loaded' ? toggleExports(state, subpath, load.exports) : none;
 };
 
 /** Groups the selection by entry for `session.measureImports()` */

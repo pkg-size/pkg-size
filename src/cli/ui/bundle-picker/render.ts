@@ -2,7 +2,7 @@ import ansis from 'ansis';
 import type { BundleSizes } from '../../../bundle/index.js';
 import { formatSize } from '../format.js';
 import {
-	GAP, INDENT, MARK_WIDTH, selectionKey, type PickerState, type Row,
+	GAP, INDENT, MARK_WIDTH, allSelected, selectionKey, type PickerState, type Row,
 } from './model.js';
 
 // Short terminals share the title and filter row and omit the divider and extra hint.
@@ -63,7 +63,7 @@ const headerSegments = (
 	const { load } = section;
 	switch (load.status) {
 		case 'loading': {
-			segments.push(['  discovering…', ansis.yellow]);
+			segments.push([load.selectAll ? '  selecting all…' : '  discovering…', ansis.yellow]);
 			break;
 		}
 		case 'error': {
@@ -138,9 +138,23 @@ const filterSegments = (state: PickerState): Segment[] => {
 	return segments;
 };
 
-const hints = (editingFilter: boolean, width: number) => {
+const hints = (state: PickerState, width: number) => {
+	const { editingFilter, focus } = state;
 	if (editingFilter) {
 		return ['', '  enter keep   esc clear'];
+	}
+	if (focus.name === undefined) {
+		const section = state.sections.find(item => item.subpath === focus.subpath);
+		const load = section?.load;
+		const all = load?.status === 'loading'
+			? load.selectAll
+			: load?.status === 'loaded' && allSelected(state, focus.subpath, load.exports);
+		const action = section?.expanded ? 'collapse' : 'expand';
+		const toggle = `  space ${all ? 'clear' : 'select'} all`;
+		if (width < 69) {
+			return [`  enter ${action}   tab jump`, `${toggle}   q done`];
+		}
+		return ['', `${toggle}   enter ${action}   tab jump   / filter   m minify   q done`];
 	}
 	if (width < 69) {
 		return ['  ↑↓←→ move   space toggle', '  / find   m minify   q done'];
@@ -189,7 +203,7 @@ export const renderFrame = ({
 	}
 
 	const [total, compressed = ''] = renderTotals(measurement, state.minify, width);
-	const [movement, controls] = hints(state.editingFilter, width);
+	const [movement, controls] = hints(state, width);
 	if (!compact(height)) {
 		lines.push(ansis.dim('─'.repeat(width)));
 	}
