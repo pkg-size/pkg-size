@@ -92,7 +92,7 @@ Each argument describes one import. Use braces to select exports, including `{de
 
 For local packages, use `//` between the directory and its exported subpath. For example, `pkg-size bundle '.{format}' './/locale{ja}'` imports from the current package and its `./locale` entry. `./locale` alone refers to a package directory.
 
-`bundle` and `exports` default to the current package. Both use Rolldown's browser import conditions. If an import can't be resolved, the command fails rather than reporting a partial bundle. For Node.js packages that depend on built-ins like `node:fs`, use `pkg-size install` or `pkg-size publish`.
+`bundle` and `exports` default to the current package. Both use Rolldown's browser import conditions and always leave Node.js built-ins like `fs` and `node:path` external. The size includes the emitted imports, but no polyfills. A successful measurement doesn't guarantee the package runs in a browser. Other unresolved imports fail the measurement.
 
 `exports` lists the names Rolldown can discover statically, including `default`. CommonJS packages may expose only `default`. The subpath list expands wildcard patterns against installed files. It can include entries for other environments, so a listed subpath may not bundle for the browser.
 

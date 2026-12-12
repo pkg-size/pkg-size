@@ -8,19 +8,27 @@ import { definePackageJson } from '../utils/package-json.js';
 export default () => {
 	describe('CLI', () => {
 		describe('General', () => {
-			test('rejects unresolved browser imports instead of measuring a partial bundle', async () => {
+			test('externalizes Node built-ins but rejects missing packages', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
 						name: 'node-only',
 						version: '1.0.0',
-						exports: './index.mjs',
+						exports: {
+							'.': './index.mjs',
+							'./missing': './missing.mjs',
+						},
 					}),
-					'index.mjs': 'export { readFile } from "node:fs";',
+					'index.mjs': 'export { readFile } from "node:fs"; export { join } from "path";',
+					'missing.mjs': 'import "missing-package";',
 				});
-				const result = await pkgSizeCli(fixture.path, ['bundle', '-p', 'npm', '--json']);
+				const whole = await pkgSizeCli(fixture.path, ['bundle', '-p', 'npm', '--json']);
+				const bundle = JSON.parse(whole.stdout);
+				expect(bundle.exports).toEqual(['join', 'readFile']);
+				expect(bundle.size).toBeGreaterThan(0);
+				const result = await pkgSizeCli(fixture.path, ['bundle', './/missing', '-p', 'npm', '--json']);
 				expect('exitCode' in result && result.exitCode).toBe(1);
 				expect(result.stdout).toBe('');
-				expect(result.stderr).toContain('Cannot bundle for the browser: could not resolve "node:fs"');
+				expect(result.stderr).toContain('could not resolve "missing-package"');
 			});
 
 			test('bundles selected imports together and checks Markdown without writing', async () => {

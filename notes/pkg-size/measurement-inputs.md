@@ -16,7 +16,9 @@ The [bundle session](../../src/bundle/index.ts) caches those candidates for one 
 
 ## Browser measurements
 
-On 2026-12-13 with Node 26.15.0, `pnpm build` followed by `pnpm cli bundle` tried to bundle `pkg-size` itself. The [previous engine](../esbuild/exports.md) reported `Build failed with 73 errors` with esbuild 0.28.2. Switching engines does not make Node built-ins available in a browser. Rolldown 1.5.0 logged `UNRESOLVED_IMPORT` for `node:path` and continued, `treating it as an external dependency`. Reject that warning to avoid counting a partial bundle. The [CLI fixture](../../tests/specs/cli.ts) checks that an unresolved `node:fs` produces no JSON.
+Browser conditions select a package entry. They do not determine whether a runtime supplies Node built-ins. Always mark built-ins external with `external: isBuiltin` so the measurement counts the emitted imports without bundling replacements. Reject `UNRESOLVED_IMPORT` for missing dependencies because Rolldown 1.5.0 would otherwise leave those external too. The [CLI fixture](../../tests/specs/cli.ts) covers `node:fs`, `path` and a missing package.
+
+Verified 2026-12-13 on Node 26.15.0 with `pnpm build` followed by `pnpm cli bundle`. Measuring `pkg-size` itself previously produced `Build failed with 73 errors` with [esbuild](../esbuild/exports.md) 0.28.2. Rolldown 1.5.0 without explicit externals warned about `node:path`. With explicit externals the CLI printed `pkg-size: 464.4 kB minified, 135.1 kB gzip, 108.6 kB Brotli`.
 
 To check the combined query below independently, save its three re-exports in one `consumer.mjs` alongside the pinned dependencies. With Rolldown 1.5.0, `await build({ input: './consumer.mjs', platform: 'browser', write: false, output: { format: 'esm', minify: true, codeSplitting: false } })` produced the same totals as the CLI: 53,684 UTF-8 bytes, 14,167 with `gzipSync` and 12,010 with `brotliCompressSync`. Compare measurements with the same engine and version.
 

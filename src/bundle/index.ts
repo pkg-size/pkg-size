@@ -30,6 +30,7 @@ const bundle = async (directory: string, input: string, source?: string) => {
 		cwd: directory,
 		input,
 		platform: 'browser',
+		external: isBuiltin,
 		write: false,
 		output: {
 			format: 'esm',
@@ -51,8 +52,7 @@ const bundle = async (directory: string, input: string, source?: string) => {
 			}],
 	});
 	if (unresolved) {
-		const hint = isBuiltin(unresolved) ? ' For Node.js packages, use "pkg-size install" or "pkg-size publish".' : '';
-		throw new Error(`Cannot bundle for the browser: could not resolve "${unresolved}".${hint}`);
+		throw new Error(`Cannot bundle for the browser: could not resolve "${unresolved}".`);
 	}
 	return result.output;
 };
