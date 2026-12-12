@@ -104,7 +104,14 @@ The Node API exposes `getExports(spec, { subpath })` and `getBundleSize(spec, { 
 
 Pass `sizes: ['gzip', 'brotli']` to `getBundleSize` to measure both formats in one build, or `sizes: []` for minified bytes only.
 
-In interactive mode, enter export numbers separated by spaces to toggle them. Each change shows the combined sizes and the change in minified bytes. Use `/text` to filter, `/` to list all names, `paths` to list subpaths, `cd ./format` or `cd .` to change entries without losing selections, and `q` to finish.
+Run `pkg-size bundle date-fns -i` to explore one package. Each subpath has its own grid of exports. The columns adjust to your terminal width. The footer shows the combined bundle size across all selected exports and the change in minified bytes.
+
+- Use the arrow keys to move and Space to select or deselect an export.
+- Press Tab or Shift+Tab to jump between subpaths. Press Enter on a heading to expand or collapse it. Selections stay active when you collapse a section.
+- Press `/` to filter subpaths and already loaded exports. Press Esc to clear the filter.
+- Press `q` to print the selected imports and their combined size.
+
+With piped input or output, use space-separated export numbers to toggle selections, `/text` to filter, `/` to clear, `paths` to list subpaths, `cd ./format` or `cd .` to switch entries, and `q` to finish.
 
 ### Update Markdown measurements
 
