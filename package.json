@@ -20,8 +20,8 @@
 	"files": [
 		"dist"
 	],
-	"bin": "dist/cli/index.js",
-	"main": "dist/index.js",
+	"bin": "dist/cli/index.cjs",
+	"main": "dist/index.cjs",
 	"exports": {
 		".": {
 			"require": {
