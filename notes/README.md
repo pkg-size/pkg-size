@@ -8,7 +8,7 @@ Each upstream folder covers that tool's behavior and version boundaries. The pkg
 
 ## Index
 
-- [pkg-size](./pkg-size/README.md): Install measurement audit and local package preparation.
+- [pkg-size](./pkg-size/README.md): Install and distribution audits, Markdown measurements and subpath discovery.
 - [esbuild](./esbuild/README.md): Experiments with named exports and subpaths.
 
 ## Evidence

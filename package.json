@@ -45,7 +45,9 @@
 		"node": "^22.22.2 || ^24.15.0 || >=26.0.0"
 	},
 	"dependencies": {
-		"esbuild": "0.28.2"
+		"esbuild": "0.28.2",
+		"gfm-comments": "^1.0.0",
+		"pkg-entry-points": "^1.1.2"
 	},
 	"devDependencies": {
 		"@types/byte-size": "^8.1.2",

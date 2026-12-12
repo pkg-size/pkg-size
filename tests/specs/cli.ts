@@ -13,6 +13,7 @@ export default (pkgSizeCli: PkgSizeCli) => {
 				const end = '<!-- /pkg-size -->';
 				const example = '```md\n<!-- pkg-size example -->unchanged<!-- /pkg-size -->\n```';
 				const source = `Start ${marker}?${end} and ${marker}?${end}.\n${example}\n`;
+				const guide = `Ignore \`<!-- pkg-size example -->unchanged${end}\`.\n\n    <!-- pkg-size example -->unchanged${end}\n\nSize: ${marker}?${end}\n`;
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
 						name: 'local-test',
@@ -22,12 +23,15 @@ export default (pkgSizeCli: PkgSizeCli) => {
 								import: './index.js',
 								require: './missing.cjs',
 							},
-							'./sub': './sub.js',
+							'./*': './entries/*.js',
+							'./private': null,
 						},
 					}),
 					'index.js': `export default "${'z'.repeat(1000)}"; export const a = 1;`,
-					'sub.js': 'export const b = 2;',
+					'entries/sub.js': 'export const b = 2;',
+					'entries/private.js': 'export const hidden = 3;',
 					'README.md': source,
+					'guide.md': guide,
 				});
 				const run = (...args: string[]) => pkgSizeCli(fixture.path, args);
 				const discovery = await run('exports', '.', '-p', 'npm', '--json');
@@ -47,16 +51,35 @@ export default (pkgSizeCli: PkgSizeCli) => {
 				expect(interactive.stdout).toContain('No exports selected');
 				const missing = await run('bundle', '.', '--exports', 'missing', '-p', 'npm');
 				expect(missing.stderr).toContain('No matching export');
-				const read = () => fsp.readFile(`${fixture.path}/README.md`, 'utf8');
-				const stale = await run('update', '--check');
-				expect(stale.stderr).toContain('Stale measurements');
-				expect(await read()).toBe(source);
-				const update = await run('update');
+				const files = ['README.md', 'guide.md'];
+				const read = () => Promise.all(files.map(file => fsp.readFile(`${fixture.path}/${file}`, 'utf8')));
+				const missingFiles = await run('markdown');
+				expect('exitCode' in missingFiles).toBe(true);
+				const stale = await run('markdown', ...files, '--check');
+				expect(stale.stderr).toContain('Stale measurements in README.md, guide.md');
+				expect(await read()).toEqual([source, guide]);
+				const update = await run('markdown', ...files);
 				expect('exitCode' in update).toBe(false);
-				expect(await read()).toBe(source.replaceAll('?', `${result.size} B`));
-				const check = await run('update', '--check');
+				expect(await read()).toEqual([source, guide].map(text => text.replaceAll('?', `${result.size} B`)));
+				const check = await run('markdown', ...files, '--check');
 				expect('exitCode' in check).toBe(false);
 			}, 30_000);
+
+			test('Markdown publish --size gzip uses the CLI file total', async () => {
+				await using fixture = await createFixture({
+					'pkg/package.json': definePackageJson({
+						name: 'sample',
+						version: '1.0.0',
+					}),
+					'pkg/index.js': 'export default 1;',
+					'sizes.md': 'Size: <!-- pkg-size publish ./pkg --size gzip -->?<!-- /pkg-size -->',
+				});
+				const publish = await pkgSizeCli(fixture.path, ['publish', './pkg', '--size', 'gzip', '--json']);
+				const { files } = JSON.parse(publish.stdout);
+				const total = files[0].sizeGzip + files[1].sizeGzip;
+				await pkgSizeCli(fixture.path, ['markdown', 'sizes.md']);
+				expect(await fsp.readFile(`${fixture.path}/sizes.md`, 'utf8')).toContain(`-->${total} B<!--`);
+			});
 
 			test('install . measures only published files without lifecycle scripts', async () => {
 				const manifest = definePackageJson({

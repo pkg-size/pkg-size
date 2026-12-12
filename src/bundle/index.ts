@@ -1,6 +1,7 @@
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { build } from 'esbuild';
+import { getPackageEntryPoints } from 'pkg-entry-points';
 import { withConsumer } from '../install/consumer.js';
 import { readManifest } from '../install/utils/metadata.js';
 import type { InstallSizeOptions } from '../install/types.js';
@@ -21,7 +22,7 @@ const importPath = (name: string, subpath = '.') => {
 	return `${name}/${parts.join('/')}`;
 };
 
-const createSession = (directory: string, name: string, subpaths: string[]) => {
+const createSession = (directory: string, name: string) => {
 	const options = {
 		absWorkingDir: directory,
 		bundle: true,
@@ -48,9 +49,14 @@ const createSession = (directory: string, name: string, subpaths: string[]) => {
 		}],
 	});
 
+	let subpaths: string[] | undefined;
 	const discover = async (subpath?: string) => {
 		const entry = importPath(name, subpath);
 		const { metafile } = await whole(entry);
+		if (!subpaths) {
+			const entries = await getPackageEntryPoints(path.join(directory, 'node_modules', name));
+			subpaths = Object.keys(entries).filter(key => key.startsWith('./'));
+		}
 		return {
 			entry,
 			exports: metafile.outputs['bundle.js'].exports,
@@ -119,9 +125,7 @@ export const withBundle = <T>(
 	if (!name) {
 		throw new Error(`Could not identify installed package: ${spec}`);
 	}
-	const manifest = await readManifest(path.join(directory, 'node_modules', name));
-	const subpaths = Object.keys(manifest.exports ?? {}).filter(key => key.startsWith('./'));
-	return run(createSession(directory, name, subpaths));
+	return run(createSession(directory, name));
 });
 
 export const getBundleSize = (spec: string, options: BundleOptions = {}) => (

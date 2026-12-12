@@ -1,12 +1,14 @@
 import fsp from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { cli } from 'cleye';
+import { findComments } from 'gfm-comments';
 import { getBundleSize } from '../../bundle/index.js';
 import { getInstallSize } from '../../install/index.js';
 import { analyzeNodeModules } from '../../install/analyze-node-modules.js';
 import { getPackageSize } from '../../local/index.js';
 import { formatSize } from '../ui/format.js';
 import { PackageManagerType } from '../flags.js';
+import { measurePublish, SizeTypeValidator } from '../measure-publish.js';
 
 const measure = async (query: string) => {
 	const [operation, ...args] = query.trim().split(/\s+/);
@@ -24,9 +26,12 @@ const measure = async (query: string) => {
 		},
 	});
 	for (const key of Object.keys(values)) {
-		if (operation !== 'bundle' && !(operation === 'install' && key === 'package-manager')) {
-			throw new Error(`Unexpected option for ${operation}: --${key}`);
+		if (operation === 'bundle'
+			|| (operation === 'install' && key === 'package-manager')
+			|| (operation === 'publish' && key === 'size')) {
+			continue;
 		}
+		throw new Error(`Unexpected option for ${operation}: --${key}`);
 	}
 	const manager = values['package-manager'];
 	const packageManager = manager === undefined ? undefined : PackageManagerType(manager);
@@ -54,6 +59,10 @@ const measure = async (query: string) => {
 			return size === 'gzip' ? result.sizeGzip : (size === 'brotli' ? result.sizeBrotli : result.size);
 		}
 		case 'publish': {
+			if (values.size !== undefined) {
+				const result = await measurePublish(spec, SizeTypeValidator(values.size));
+				return result.totalSize;
+			}
 			const result = await getPackageSize(spec, { sizes: [] });
 			return result.tarballSize;
 		}
@@ -67,39 +76,31 @@ const measure = async (query: string) => {
 	}
 };
 
-const interpolate = async (source: string) => {
-	const markers = /^ {0,3}(`{3,}|~{3,})(.*)|<!--\s*(\/?)pkg-size(?=\s|-->)(.*?)-->/gm;
-	let fence = '';
-	const sizes = new Map<string, string>();
+const interpolate = async (source: string, sizes: Map<string, string>) => {
 	let output = '';
 	let offset = 0;
 	let query: string | undefined;
-	for (const match of source.matchAll(markers)) {
-		const [, delimiter, info, closing, contents] = match;
-		if (delimiter) {
-			if (!fence) {
-				fence = delimiter;
-			} else if (delimiter.startsWith(fence) && !info.trim()) {
-				fence = '';
-			}
+	for (const {
+		start, end, contentStart, contentEnd,
+	} of findComments(source)) {
+		const marker = /^(\/?)pkg-size(?:\s+(\S.*))?$/s.exec(source.slice(contentStart, contentEnd).trim());
+		if (!marker) {
 			continue;
 		}
-		if (fence) {
+		const [, closing, contents] = marker;
+		if (!closing && !query && contents) {
+			query = contents;
+			output += source.slice(offset, end);
 			continue;
 		}
-		if (!closing && !query && contents.trim()) {
-			query = contents.trim();
-			output += source.slice(offset, match.index + match[0].length);
-			continue;
-		}
-		if (!closing || !query || contents.trim()) {
-			throw new Error(`Invalid measurement marker: ${match[0]}`);
+		if (!closing || !query || contents) {
+			throw new Error(`Invalid measurement marker: ${source.slice(start, end)}`);
 		}
 		if (!sizes.has(query)) {
 			sizes.set(query, formatSize(await measure(query)));
 		}
 		output += sizes.get(query);
-		offset = match.index;
+		offset = start;
 		query = undefined;
 	}
 	if (query) {
@@ -108,23 +109,33 @@ const interpolate = async (source: string) => {
 	return output + source.slice(offset);
 };
 
-const update = () => cli({
-	parameters: ['[file]'],
+const markdown = () => cli({
+	parameters: ['<files...>'],
 	flags: {
 		check: {
 			type: Boolean,
 			description: 'Fail if measurements are stale without writing',
 		},
 	},
-	help: { description: 'Update size measurements in a Markdown file' },
+	help: { description: 'Update or check size measurements in Markdown files' },
 }, async (argv) => {
-	const file = argv._.file ?? 'README.md';
-	const source = await fsp.readFile(file, 'utf8');
-	const updated = await interpolate(source);
-	if (source !== updated) {
-		if (argv.flags.check) {
-			throw new Error(`Stale measurements in ${file}`);
+	const sizes = new Map<string, string>();
+	const changes = [];
+	for (const file of new Set(argv._.files)) {
+		const source = await fsp.readFile(file, 'utf8');
+		const updated = await interpolate(source, sizes);
+		if (source !== updated) {
+			changes.push({
+				file,
+				source,
+				updated,
+			});
 		}
+	}
+	if (argv.flags.check && changes.length > 0) {
+		throw new Error(`Stale measurements in ${changes.map(change => change.file).join(', ')}`);
+	}
+	for (const { file, source, updated } of changes) {
 		if (await fsp.readFile(file, 'utf8') !== source) {
 			throw new Error(`${file} changed during measurement`);
 		}
@@ -132,4 +143,4 @@ const update = () => cli({
 	}
 });
 
-export default update;
+export default markdown;

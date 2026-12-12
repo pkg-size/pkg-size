@@ -26,9 +26,9 @@ const main = () => cli({
 			description: 'List browser ESM exports and declared subpaths',
 			loader: () => import('./commands/exports.js'),
 		},
-		update: {
-			description: 'Update size measurements in a Markdown file',
-			loader: () => import('./commands/update.js'),
+		markdown: {
+			description: 'Update or check size measurements in Markdown files',
+			loader: () => import('./commands/markdown.js'),
 		},
 	},
 	help: {

@@ -86,7 +86,7 @@ pkg-size bundle date-fns@4.1.0 --exports ./format:format,./parse:parse
 pkg-size bundle . -i
 ```
 
-`bundle` and `exports` default to the current package. They use esbuild's browser import conditions. `exports` lists the names esbuild can discover statically, including `default`, and the subpath keys from the package manifest. CommonJS packages may expose only `default`. Replace patterns such as `./*` with concrete paths when measuring.
+`bundle` and `exports` default to the current package. They use esbuild's browser import conditions. `exports` lists the names esbuild can discover statically, including `default`. CommonJS packages may expose only `default`. The subpath list expands wildcard patterns against installed files. It can include entries for other environments, so a listed subpath may not bundle for the browser.
 
 Without `--exports`, `bundle` measures the whole entry. With `--exports`, it bundles the selected re-exports together so shared code counts once. JSON reports `size` (minified), `sizeGzip` and `sizeBrotli` in bytes. The Node API exposes `getExports(spec, { subpath })` and `getBundleSize(spec, { subpath, exports: ['format', 'parse'] })`.
 
@@ -94,16 +94,25 @@ In interactive mode, enter export numbers separated by spaces to toggle them. Ea
 
 ### Update Markdown measurements
 
-Put markers in Markdown text outside fenced code blocks:
+Put measurements between HTML comments in Markdown. Examples in code spans and code blocks stay unchanged.
 
 ```md
 Install: <!-- pkg-size install react react-dom -->?<!-- /pkg-size -->
 Bundle: <!-- pkg-size bundle . --exports format,parse --size gzip -->?<!-- /pkg-size -->
 ```
 
-Run `pkg-size update README.md` to replace each value. Run `pkg-size update README.md --check` in CI to fail on stale values without writing. The file defaults to `README.md`. Paths are relative to the working directory. Arguments are whitespace-separated and do not use a shell.
+Pass one or more files to `markdown`. Use `--check` in CI to report all files with stale measurements and exit with a nonzero status without writing.
 
-Use `install` for installed bytes, `analyze` for an existing project's dependencies, `publish` for the local tarball, or `bundle` for minified output (`--size gzip` or `--size brotli` for compression). Pin registry versions for repeatable results. A published README contributes to its own package size, so use a separate file for measurements that must stay independent of the text.
+```sh
+pkg-size markdown README.md docs/sizes.md
+pkg-size markdown README.md docs/sizes.md --check
+```
+
+File paths and package paths are relative to the working directory. Marker arguments are whitespace-separated and do not use a shell. Identical queries run once across all files.
+
+Use `install` for installed bytes, `analyze` for an existing project's dependencies, or `bundle` for minified output (`--size gzip` or `--size brotli` for compression). A `publish` marker measures the local tarball. Add `--size raw`, `--size gzip`, or `--size brotli` to sum individual file sizes instead.
+
+Pin registry versions for repeatable results. A published README contributes to its own package size, so use a separate file for measurements that must stay independent of the text.
 
 ### Analyze existing node_modules
 
