@@ -2,6 +2,31 @@
 
 Verified 2026-12-12 with `pnpm build` followed by `CI=1 NO_COLOR=1 pnpm test`. The [CLI fixtures](../../tests/specs/cli.ts) ran on Node 22.22.2, 24.15.0 and 26.15.0.
 
+## Reproducing an isolated installation
+
+The [consumer](../../src/install/consumer.ts) starts with an empty manifest in a temporary directory. The checkout lockfile governs development installs. It does not become the consumer's lockfile. For example, [npm ignores `package-lock.json` outside the project root](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/). A publishable `npm-shrinkwrap.json` is a different input.
+
+### Pinning a package vs. freezing the graph
+
+Verified 2026-12-13 on macOS arm64, Node 26.15.0, npm 12.2.2. In two empty directories with `{}` in `package.json`, run `npm install --save-exact --ignore-scripts --no-audit --no-fund --before=2020-05-01 chalk@4.0.0`, changing only the [registry cutoff](https://docs.npmjs.com/cli/v11/using-npm/config/#before) to `2023-09-01` in the second. Then run `npm ci --before=2023-09-01 --ignore-scripts --no-audit --no-fund` in each.
+
+Both copies of `chalk` declared `"ansi-styles": "^4.1.0"`. The first install printed `added 7 packages` and installed `ansi-styles@4.2.1`; the second printed `added 6 packages` and installed `ansi-styles@4.3.0`. At the same later cutoff, [npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci/) retained each consumer's original version. Check `version` in `node_modules/ansi-styles/package.json` after each step.
+
+For a frozen baseline, keep a dedicated consumer manifest and lockfile together, fix the manager version and install settings, and run `pkg-size analyze` after a clean frozen install. For local archives, preserve the artifact and regenerate the consumer lock when its integrity changes. Pinning direct selectors alone still measures fresh resolution. A warm store does not specify which graph to install.
+
+### Selecting optional dependencies vs. running on the target
+
+Verified 2026-12-13 on the same host with pnpm 12.29.0. In two fresh directories outside a workspace with `{}` in `package.json`, run `pnpm install --ignore-scripts --config.virtualStoreType=project --config.enableGlobalVirtualStore=false rollup@4.40.0`. In the second directory add [pnpm's selection flags](https://pnpm.io/cli/install#--cpuname) `--os=linux --cpu=x64 --libc=glibc`. Inspect `node_modules/rollup/../@rollup` after resolving the `rollup` symlink.
+
+- Host defaults linked `rollup-darwin-arm64`.
+- The Linux selection linked both `rollup-linux-x64-gnu` and `rollup-linux-x64-musl`. Their installed manifests declared `"libc":["glibc"]` and `"libc":["musl"]` respectively.
+
+The flags changed the installed packages, but did not isolate the requested libc in this fixture. Use a native runner for a platform baseline. Before claiming parity, compare installed package versions, copies and bytes against that runner with the same manager and script policy. The experiment did not run on Linux.
+
+### Directory vs. release artifact
+
+The [local estimate](../../src/local/index.ts) and [consumer archive](../../src/install/consumer.ts) share a [file list](../../src/utils/get-packlist.ts), not a release pipeline. The consumer archives the files as they exist, including the unmodified manifest. Use the directory inside `prepack` only after building. To include release transformations, pass the resulting `.tgz` to `install` after packing finishes. Starting another pack from `prepack` can re-enter the hook. The archive fixes the package contents, not the resolution of unbundled dependency ranges.
+
 ## Markdown comments
 
 ### What changes a checked value?
