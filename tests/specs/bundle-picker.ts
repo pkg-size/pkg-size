@@ -329,6 +329,60 @@ export default () => {
 			});
 		});
 
+		test('compares subpaths separately and measures the combined selection once', async () => {
+			const input = Object.assign(new PassThrough(), { setRawMode: () => {} });
+			const output = new PassThrough();
+			let screen = '';
+			output.on('data', (chunk: Buffer) => {
+				screen = ansis.strip(chunk.toString());
+			});
+			const builds: string[] = [];
+			const session = {
+				name: 'pkg',
+				discover: async () => ({
+					exports: ['a', 'b'],
+					subpaths: ['./sub'],
+				}),
+				measureImports: async (entries: {
+					entry: string;
+					exports: string[];
+				}[]) => {
+					const query = entries.map(item => `${item.entry}:${item.exports.join('')}`).join(' ');
+					builds.push(query);
+					if (entries.length > 1) {
+						return { size: 15 };
+					}
+					return { size: entries[0].exports.length * 10 };
+				},
+			} as unknown as BundleSession;
+			const picking = pickExports({
+				session,
+				subpath: '.',
+				sizes: ['gzip'],
+				title: 'pkg',
+				input: input as unknown as ReadStream,
+				output: output as unknown as WriteStream,
+			});
+			const waitFor = async (text: string) => {
+				while (!screen.includes(text)) {
+					await tick();
+				}
+			};
+			await waitFor('0 B / 20 B');
+			input.write(' ');
+			await waitFor('10 B / 20 B');
+			// Clear the last selection and reselect it in the same input chunk.
+			input.write('  \t\r');
+			await waitFor('pkg/sub  0 of 2 exports selected  0 B / 20 B');
+			input.write(`${keys.down} `);
+			await waitFor('pkg/sub  1 of 2 exports selected  10 B / 20 B');
+			expect(screen).toContain('pkg  1 of 2 exports selected  10 B / 20 B');
+			expect(screen).toMatch(/Total +15 B/);
+			input.write('q');
+			await picking;
+			expect(builds).toStrictEqual(['pkg:ab', 'pkg:a', 'pkg:a', 'pkg/sub:ab', 'pkg:a pkg/sub:a', 'pkg/sub:a']);
+		});
+
 		test('coalesces measurements, ignores stale results, and drains before returning', async () => {
 			const rawMode: boolean[] = [];
 			const input = Object.assign(new PassThrough(), {
@@ -357,7 +411,10 @@ export default () => {
 					exports: ['a', 'b', 'c'],
 					subpaths: ['./sub'],
 				}),
-				measureImports: (entries: { exports: string[] }[], _sizes: unknown, minify: boolean) => {
+				measureImports: (entries: { exports: string[] }[], sizes: string[], minify: boolean) => {
+					if (!sizes.length) {
+						return Promise.resolve({ size: 12 });
+					}
 					const { promise, resolve } = Promise.withResolvers<BundleSizes>();
 					calls.push({
 						minify,
@@ -387,14 +444,22 @@ export default () => {
 
 			input.write(' ');
 			await waitFor(() => calls.length === 1);
-			// Deselect the last export and reselect it in one input chunk.
-			calls[0].resolve({ size: 4 });
+			calls[0].resolve({
+				size: 4,
+				sizeGzip: 3,
+			});
 			await waitFor(() => ansis.strip(screen).includes('4 B  minified'));
+			expect(ansis.strip(screen)).toContain('1 of 3 exports selected  4 B / 12 B');
 			expect(calls[0].minify).toBe(true);
-			input.write('  ');
+			screen = '';
+			input.write(`${keys.right} `);
 			await tick();
 			expect(calls).toHaveLength(2);
-			input.write(`${keys.right} ${keys.right} `);
+			expect(ansis.strip(screen)).toContain('4 B  minified  …');
+			expect(ansis.strip(screen)).toContain('2 of 3 exports selected  4 B… / 12 B');
+			expect(ansis.strip(screen)).toMatch(/gzip +3 B/);
+			// Deselect both exports and reselect all three during the pending build.
+			input.write(` ${keys.left}  ${keys.right} ${keys.right} `);
 			await waitFor(() => screen.includes('3 selected'));
 			expect(calls).toHaveLength(2);
 

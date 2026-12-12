@@ -17,6 +17,12 @@ export type Load =
 	| {
 		status: 'loaded';
 		exports: string[];
+		fullSizes?: Map<boolean, number | null>;
+		selection?: {
+			minify: boolean;
+			key: string;
+			size: number | null;
+		};
 	}
 	| {
 		status: 'error';
@@ -506,24 +512,53 @@ export const finishLoad = (
 	return selectAll && load.status === 'loaded' ? toggleExports(state, subpath, load.exports) : none;
 };
 
-/** Groups the selection by entry for `session.measureImports()` */
-export const selectionEntries = (state: PickerState) => {
-	const groups = new Map<string, string[]>();
-	for (const { subpath, name } of state.selected.values()) {
-		const names = groups.get(subpath);
-		if (names) {
-			names.push(name);
-		} else {
-			groups.set(subpath, [name]);
-		}
+// Use discovery order so selecting all individually produces the same consumer as the heading.
+const selectedNames = (state: PickerState, { subpath, load }: Section) => (
+	load.status === 'loaded' ? load.exports.filter(name => state.selected.has(selectionKey(subpath, name))) : []
+);
+
+export const selectionEntries = (state: PickerState) => state.sections.flatMap((section) => {
+	const names = selectedNames(state, section);
+	return names.length
+		? [{
+			entry: section.entry,
+			exports: names,
+		}]
+		: [];
+});
+
+/** Keep both full sizes, but only the last partial selection for each heading. */
+export const comparison = (state: PickerState, section: Section) => {
+	const { load } = section;
+	if (load.status !== 'loaded') {
+		return;
 	}
-	return state.sections.flatMap(({ subpath, entry, load }) => {
-		const names = groups.get(subpath);
-		return names && load.status === 'loaded'
-			? [{
-				entry,
-				exports: names,
-			}]
-			: [];
-	});
+	const { minify } = state;
+	const names = selectedNames(state, section);
+	const total = load.exports.length;
+	const full = total === 0 ? 0 : load.fullSizes?.get(minify);
+	const key = JSON.stringify(names);
+	let selected = names.length === 0 ? 0 : full;
+	if (names.length > 0 && names.length < total) {
+		selected = load.selection?.minify === minify && load.selection.key === key
+			? load.selection.size
+			: undefined;
+	}
+	return {
+		names,
+		full,
+		selected,
+		save: (size: number | null, all: boolean) => {
+			if (all) {
+				load.fullSizes ??= new Map();
+				load.fullSizes.set(minify, size);
+			} else {
+				load.selection = {
+					minify,
+					key,
+					size,
+				};
+			}
+		},
+	};
 };

@@ -2,7 +2,7 @@ import ansis from 'ansis';
 import type { BundleSizes } from '../../../bundle/index.js';
 import { formatSize } from '../format.js';
 import {
-	GAP, INDENT, MARK_WIDTH, allSelected, selectionKey, type PickerState, type Row,
+	GAP, INDENT, MARK_WIDTH, allSelected, comparison, selectionKey, type PickerState, type Row,
 } from './model.js';
 
 // Short terminals share the title and filter row and omit the divider and extra hint.
@@ -13,7 +13,10 @@ export const getViewportHeight = (height: number) => (
 
 export type Measurement =
 	| { status: 'idle' }
-	| { status: 'measuring' }
+	| {
+		status: 'measuring';
+		sizes?: BundleSizes;
+	}
 	| {
 		status: 'done';
 		sizes: BundleSizes;
@@ -53,6 +56,8 @@ const truncate = (text: string, width: number) => (
 const headerSegments = (
 	row: Row & { kind: 'header' },
 	focused: boolean,
+	state: PickerState,
+	width: number,
 ): Segment[] => {
 	const { section, matches } = row;
 	const label = `${section.expanded ? '▾' : '▸'} ${sanitize(section.entry)}`;
@@ -71,10 +76,38 @@ const headerSegments = (
 			break;
 		}
 		case 'loaded': {
-			const count = load.exports.length;
-			segments.push([`  ${count} export${count === 1 ? '' : 's'}`, ansis.dim]);
-			if (matches !== undefined) {
-				segments.push([` · ${matches} matching`, ansis.dim]);
+			const { names, full, selected } = comparison(state, section)!;
+			const count = names.length;
+			const total = load.exports.length;
+			const bytes = (size: number | null | undefined) => {
+				if (size === undefined) {
+					return '…';
+				}
+				return size === null ? 'n/a' : formatSize(size);
+			};
+			const previous = load.selection?.minify === state.minify ? load.selection.size : undefined;
+			const current = selected === undefined && typeof previous === 'number'
+				? `${bytes(previous)}…`
+				: bytes(selected);
+			const labelSizes = `${current} / ${bytes(full)}`;
+			const available = width - label.length - 2;
+			const detail = `${count} of ${total} export${total === 1 ? '' : 's'} selected`;
+			// Reserve space for both values so a pending measurement doesn't change the layout.
+			const counts = detail.length + '    999.9 kB… / 999.9 kB'.length <= available
+				? detail
+				: `${count}/${total}`;
+			segments.push([`  ${counts}`, ansis.dim]);
+			const remaining = available - counts.length - 4;
+			if (labelSizes.length <= remaining) {
+				segments.push([`  ${labelSizes}`, ansis.cyan]);
+			} else if (current.length <= remaining) {
+				segments.push([`  ${current}`, ansis.cyan]);
+			}
+			if (matches !== undefined && matches < total) {
+				const matchLabel = ` · ${matches} matching`;
+				if (labelSizes.length + matchLabel.length <= remaining) {
+					segments.push([matchLabel, ansis.dim]);
+				}
 			}
 			break;
 		}
@@ -106,13 +139,13 @@ const itemSegments = (
 };
 
 export const renderTotals = (measurement: Measurement, minify: boolean, width: number) => {
-	const sizes = measurement.status === 'done' ? measurement.sizes : undefined;
-	const total = sizes ? formatSize(sizes.size) : (measurement.status === 'idle' ? '0 B' : '…');
+	const sizes = measurement.status === 'done' || measurement.status === 'measuring' ? measurement.sizes : undefined;
+	const total = sizes ? formatSize(sizes.size) : (measurement.status === 'error' ? '…' : '0 B');
 	const lines = [compose([
 		['  Total   ', ansis.bold],
 		[total.padStart(9), ansis.cyan.bold],
 		[minify ? '  minified' : '  unminified', ansis.dim],
-	], width)];
+	], width, measurement.status === 'measuring' ? '  …' : '')];
 	if (measurement.status === 'error') {
 		lines.push(compose([[`  ${sanitize(measurement.message.split('\n', 1)[0])}`, ansis.red]], width));
 	} else if (sizes) {
@@ -187,6 +220,8 @@ export const renderFrame = ({
 			segments = headerSegments(
 				row,
 				isFocusedSection && focus.name === undefined,
+				state,
+				width,
 			);
 		} else if (row.kind === 'items') {
 			segments = itemSegments(row, state, isFocusedSection ? focus.name : undefined);

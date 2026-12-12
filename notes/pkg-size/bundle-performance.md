@@ -10,7 +10,9 @@ In a terminal, select `add`, expand `./locale`, filter with `/ja`, and select `j
 
 Minification changes the consumer build, so the picker reuses the installation and discovered exports. In the same terminal command, selecting `add` and pressing `m` twice changed the total from `760 B` to `9.5 kB` and back. The [driver test](../../tests/specs/bundle-picker.ts) changes mode during an active build and immediately quits to verify that the final summary uses the new mode.
 
-The picker shows only the current totals. A change next to `minified` looked like the effect of minification, even though it compared two selections. Rapid input can also skip intermediate builds, so the difference between completed builds need not represent the last export toggled.
+The picker keeps the last completed total visible while rebuilding. A change next to `minified` looked like the effect of minification, even though it compared two selections. Rapid input can also skip intermediate builds, so the difference between completed builds need not represent the last export toggled.
+
+Compare both sides of a heading with the same [consumer build](../../src/bundle/index.ts). On 2026-12-13 (same environment), `node dist/cli/index.mjs bundle react@19.2.0 --json` reported `"exports":["default"],"size":7822`, but `node dist/cli/index.mjs bundle 'react@19.2.0{default}' --json` reported `"exports":["default"],"size":8346`. Reusing the discovery build would make selecting every export look larger than the full selection. The [picker](../../src/cli/ui/bundle-picker/index.ts) measures visible, loaded headings without compression and reuses the combined result when only one subpath is selected.
 
 ## Method
 

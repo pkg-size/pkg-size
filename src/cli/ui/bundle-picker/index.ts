@@ -2,8 +2,8 @@ import type { ReadStream, WriteStream } from 'node:tty';
 import type { BundleOptions, BundleSession, BundleSizes } from '../../../bundle/index.js';
 import { parseKeys } from './keys.js';
 import {
-	createPickerState, computeLayout, ensureVisible, finishLoad, handleKey, selectionEntries,
-	type View,
+	createPickerState, computeLayout, ensureVisible, finishLoad, handleKey,
+	comparison, selectionEntries, type Row, type View,
 } from './model.js';
 import { getViewportHeight, renderFrame, type Measurement } from './render.js';
 
@@ -119,6 +119,41 @@ export const pickExports = async ({
 	let terminal: ReturnType<typeof openTerminal> | undefined;
 	let renderQueued = false;
 	let measurement: Measurement = { status: 'idle' };
+	let comparing = false;
+	// Run at most one extra, uncompressed build. Recheck visible headings after
+	// each completion instead of queuing work for old selections or scroll positions.
+	const compareVisible = async (rows: Row[]) => {
+		const { minify } = state;
+		for (const { kind, section } of rows) {
+			const { load, entry } = section;
+			if (kind !== 'header' || load.status !== 'loaded' || !load.exports.length) {
+				continue;
+			}
+			const {
+				names, full, selected, save,
+			} = comparison(state, section)!;
+			const all = names.length === load.exports.length || selected !== undefined;
+			if (all && full !== undefined) {
+				continue;
+			}
+			const version = selectionVersion;
+			comparing = true;
+			const size = await session.measureImports([{
+				entry,
+				exports: all ? load.exports : names,
+			}], [], minify).then(
+				bundle => bundle.size,
+				// An unavailable comparison must not invalidate a successful combined build.
+				() => null,
+			);
+			if (all ? !load.fullSizes?.has(minify) : version === selectionVersion) {
+				save(size, all);
+			}
+			comparing = false;
+			scheduleRender();
+			return;
+		}
+	};
 	const view = (): TerminalView => {
 		const height = output.rows || 24;
 		return {
@@ -136,6 +171,9 @@ export const pickExports = async ({
 		const { width, height, viewportHeight } = view();
 		const rows = computeLayout(state, width);
 		ensureVisible(state, rows, viewportHeight);
+		if (!comparing && measurement.status !== 'measuring') {
+			track(compareVisible(rows.slice(state.scrollTop, state.scrollTop + viewportHeight)));
+		}
 		const lines = renderFrame({
 			state,
 			rows,
@@ -181,13 +219,24 @@ export const pickExports = async ({
 			// A newer selection makes this result stale; loop to measure it instead
 			if (target === selectionVersion) {
 				measurement = next;
+				if (entries.length === 1 && next.status === 'done') {
+					const [{ entry, exports: names }] = entries;
+					const section = state.sections.find(item => item.entry === entry);
+					if (section?.load.status === 'loaded') {
+						const all = names.length === section.load.exports.length;
+						comparison(state, section)?.save(next.sizes.size, all);
+					}
+				}
 			}
 		}
 	};
 	const requestMeasurement = () => {
 		selectionVersion += 1;
 		if (measurement.status !== 'measuring') {
-			measurement = { status: 'measuring' };
+			measurement = {
+				status: 'measuring',
+				sizes: measurement.status === 'done' ? measurement.sizes : undefined,
+			};
 			track(measureLatest().finally(scheduleRender));
 		}
 	};
@@ -248,6 +297,7 @@ export const pickExports = async ({
 		render();
 		result = await outcome;
 	} finally {
+		terminal = undefined;
 		if (tasks.size > 0) {
 			process.stderr.write('Waiting for running builds to finish…\n');
 		}
