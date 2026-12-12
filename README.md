@@ -124,7 +124,7 @@ pkg-size markdown README.md docs/sizes.md --check
 
 File paths and package paths are relative to the working directory. Marker arguments are whitespace-separated and do not use a shell. Identical queries run once across all files. `install` and `bundle` markers share an installation when they use the same package manager and package specs in the same order. Markers with the same bundle selectors share one build across compression formats.
 
-Use `install` for installed bytes, `analyze` for an existing project's dependencies, or `bundle` for minified output (`--size gzip` or `--size brotli` for compression). A `publish` marker measures the local tarball. Add `--size raw`, `--size gzip`, or `--size brotli` to sum individual file sizes instead.
+Use `install` for installed bytes, `analyze` for an existing project's dependencies, or `bundle` for minified output (`--size gzip` or `--size brotli` for compression). A `publish` marker measures the local tarball. Add `--size raw`, `--size gzip`, or `--size brotli` to sum individual file sizes instead. `publish` markers for the same directory share one file list across all Markdown files. Only a plain `publish` marker requires a tarball.
 
 Pin registry versions for repeatable results. A published README contributes to its own package size, so use a separate file for measurements that must stay independent of the text.
 

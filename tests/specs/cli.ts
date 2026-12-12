@@ -223,20 +223,38 @@ export default () => {
 				expect(wrongOperationFlag.stderr).toContain('Unexpected option for install: --size');
 			}, 30_000);
 
-			test('Markdown publish --size gzip uses the CLI file total', async () => {
+			test('Markdown counts nested and scoped packages but skips package manager metadata', async () => {
 				await using fixture = await createFixture({
-					'pkg/package.json': definePackageJson({
-						name: 'sample',
-						version: '1.0.0',
-					}),
-					'pkg/index.js': 'export default 1;',
-					'sizes.md': 'Size: <!-- pkg-size publish ./pkg --size gzip -->?<!-- /pkg-size -->',
+					'node_modules/@scope/a/index.js': 'abc',
+					'node_modules/@scope/a/node_modules/b/index.js': 'de',
+					'node_modules/.pnpm/c@1/node_modules/c/index.js': 'fg',
+					'node_modules/.modules.yaml': 'ignored',
+					'node_modules/@scope/a/node_modules/.bin/b': 'ignored',
+					'sizes.md': '<!-- pkg-size analyze . -->?<!-- /pkg-size -->',
+				});
+				await pkgSizeCli(fixture.path, ['markdown', 'sizes.md']);
+				expect(await fsp.readFile(`${fixture.path}/sizes.md`, 'utf8')).toBe('<!-- pkg-size analyze . -->7 B<!-- /pkg-size -->');
+			});
+
+			test('Markdown keeps tarball and file totals distinct across files', async () => {
+				const marker = (options: string, value = '?') => `<!-- pkg-size publish ./pkg${options} -->${value}<!-- /pkg-size -->`;
+				const manifest = definePackageJson({
+					name: 'sample',
+					version: '1.0.0',
+				});
+				const source = 'export default 1;';
+				await using fixture = await createFixture({
+					'pkg/package.json': manifest,
+					'pkg/index.js': source,
+					'sizes.md': `${marker('')} ${marker(' --size raw')}`,
+					'gzip.md': marker(' --size gzip'),
 				});
 				const publish = await pkgSizeCli(fixture.path, ['publish', './pkg', '--size', 'gzip', '--json']);
-				const { files } = JSON.parse(publish.stdout);
+				const { files, tarballSize } = JSON.parse(publish.stdout);
 				const total = files[0].sizeGzip + files[1].sizeGzip;
-				await pkgSizeCli(fixture.path, ['markdown', 'sizes.md']);
-				expect(await fsp.readFile(`${fixture.path}/sizes.md`, 'utf8')).toContain(`-->${total} B<!--`);
+				await pkgSizeCli(fixture.path, ['markdown', 'sizes.md', 'gzip.md']);
+				expect(await fsp.readFile(`${fixture.path}/sizes.md`, 'utf8')).toBe(`${marker('', `${tarballSize} B`)} ${marker(' --size raw', `${manifest.length + source.length} B`)}`);
+				expect(await fsp.readFile(`${fixture.path}/gzip.md`, 'utf8')).toBe(marker(' --size gzip', `${total} B`));
 			});
 
 			test('install . measures only published files without lifecycle scripts', async () => {

@@ -1,5 +1,6 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { describe, test, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
 import { getPackageSize, getInstallSize, analyzeNodeModules } from '../../src/index.js';
@@ -30,7 +31,7 @@ export default () => {
 			});
 
 			test('calculates file sizes correctly', async () => {
-				const content = 'x'.repeat(1000);
+				const content = 'abcdef'.repeat(50_000);
 
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -46,9 +47,9 @@ export default () => {
 
 				const dataFile = result.files.find(file => file.path === 'data.txt');
 				expect(dataFile).toBeDefined();
-				expect(dataFile!.size).toBe(1000);
-				expect(dataFile!.sizeGzip).toBeLessThan(dataFile!.size);
-				expect(dataFile!.sizeBrotli).toBeLessThan(dataFile!.size);
+				expect(dataFile!.size).toBe(content.length);
+				expect(dataFile!.sizeGzip).toBe(zlib.gzipSync(content, { level: 9 }).length);
+				expect(dataFile!.sizeBrotli).toBe(zlib.brotliCompressSync(content).length);
 			});
 
 			test('throws on unreadable file instead of hanging', async () => {

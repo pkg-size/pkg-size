@@ -102,20 +102,27 @@ export const getNodeModulesPackages = async (
 
 	const root = await readManifest(path.dirname(directory));
 	const roots = new Set<InstalledPackage>();
-	for (const name of [...dependencyNames(root), ...Object.keys(root.devDependencies ?? {})]) {
-		const direct = await resolve('', name);
+	const rootNames = [...dependencyNames(root), ...Object.keys(root.devDependencies ?? {})];
+	// Preserve manifest order for shortest-path ties, regardless of link lookup order.
+	for (const direct of await pMap(rootNames, name => resolve('', name), { concurrency: 32 })) {
 		if (direct) {
 			roots.add(direct);
 		}
 	}
-	for (const { key, pkg, manifest } of entries) {
+	const dependencies = await pMap(entries, async ({ key, manifest }) => {
+		const resolved = [];
+		for (const name of dependencyNames(manifest)) {
+			resolved.push(await resolve(key, name));
+		}
+		return resolved;
+	}, { concurrency: 32 });
+	for (const [index, { key, pkg }] of entries.entries()) {
 		const parent = byPath.get(key.slice(0, key.lastIndexOf('/node_modules/')));
 		if (key.includes('/node_modules/') && parent) {
 			children.get(parent)!.add(pkg);
 			incoming.add(pkg);
 		}
-		for (const name of dependencyNames(manifest)) {
-			const dependency = await resolve(key, name);
+		for (const dependency of dependencies[index]) {
 			if (dependency) {
 				children.get(pkg)!.add(dependency);
 				incoming.add(dependency);

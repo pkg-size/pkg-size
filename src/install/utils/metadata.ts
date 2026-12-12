@@ -1,7 +1,6 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { PackageJson } from 'type-fest';
-import { fsExists } from '../../utils/fs-exists.js';
 import { parseAuthor, type ParsedAuthor } from '../../utils/parse-author.js';
 
 export type PackageMetadata = {
@@ -124,11 +123,6 @@ export const readManifest = async (
 	packageDirectory: string,
 ): Promise<PackageJson> => {
 	const packageJsonPath = path.join(packageDirectory, 'package.json');
-	const exists = await fsExists(packageJsonPath);
-	if (!exists) {
-		return {};
-	}
-
 	try {
 		const content = await fsp.readFile(packageJsonPath, 'utf8');
 		return JSON.parse(content) ?? {};

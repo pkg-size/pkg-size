@@ -1,15 +1,15 @@
 import fsp from 'node:fs/promises';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { cli } from 'cleye';
 import { findComments } from 'gfm-comments';
 import { prepareBundleQuery } from '../../bundle/index.js';
 import { resolveSpec, withConsumer } from '../../install/consumer.js';
 import { detectPackageManager } from '../../utils/package-manager.js';
-import { analyzeNodeModules } from '../../install/analyze-node-modules.js';
-import { getPackageSize } from '../../local/index.js';
+import { getInstalledBytes } from '../../install/utils/scanner.js';
+import { measurePackage } from '../../local/index.js';
 import { formatSize } from '../ui/format.js';
 import { PackageManagerType, SizeTypeValidator, sizeProperties } from '../flags.js';
-import { measurePublish } from '../measure-publish.js';
 
 const prepare = async (query: string) => {
 	const [operation, ...args] = query.trim().split(/\s+/);
@@ -68,16 +68,14 @@ const prepare = async (query: string) => {
 			};
 		}
 		case 'publish': {
-			if (values.size !== undefined) {
-				const result = await measurePublish(spec, SizeTypeValidator(values.size));
-				return result.totalSize;
-			}
-			const result = await getPackageSize(spec, { sizes: [] });
-			return result.tarballSize;
+			return {
+				query,
+				packagePath: path.resolve(spec),
+				size: values.size === undefined ? undefined : SizeTypeValidator(values.size),
+			};
 		}
 		case 'analyze': {
-			const result = await analyzeNodeModules(spec);
-			return result.totalSize;
+			return getInstalledBytes(spec);
 		}
 		default: {
 			throw new Error(`Unknown measurement: ${query}`);
@@ -88,12 +86,29 @@ const prepare = async (query: string) => {
 const measure = async (queries: Set<string>) => {
 	const sizes = new Map<string, string>();
 	const pending = [];
+	const publications = [];
 	for (const query of queries) {
 		const result = await prepare(query);
 		if (typeof result === 'number') {
 			sizes.set(query, formatSize(result));
-		} else {
+		} else if (result.packagePath === undefined) {
 			pending.push(result);
+		} else {
+			publications.push(result);
+		}
+	}
+	for (const [packagePath, items] of Map.groupBy(publications, item => item.packagePath)) {
+		const requested = items.flatMap(({ size }) => (size ? [size === 'raw' ? 'size' : size] : []));
+		const { files, tarballSize } = await measurePackage(
+			packagePath,
+			{ sizes: requested },
+			items.some(item => !item.size),
+		);
+		for (const { query, size } of items) {
+			const total = size
+				? files.reduce((sum, file) => sum + file[sizeProperties[size]], 0)
+				: tarballSize!;
+			sizes.set(query, formatSize(total));
 		}
 	}
 	// Keep install order and versions intact. Dispose each project before starting the next.
@@ -104,7 +119,7 @@ const measure = async (queries: Set<string>) => {
 			for (const group of Map.groupBy(items, item => item.bundle?.selectors).values()) {
 				const { bundle } = group[0];
 				if (!bundle) {
-					const { totalSize } = await analyzeNodeModules(directory);
+					const totalSize = await getInstalledBytes(directory);
 					for (const { query } of group) {
 						sizes.set(query, formatSize(totalSize));
 					}
