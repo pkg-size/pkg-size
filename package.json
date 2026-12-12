@@ -1,0 +1,49 @@
+{
+  "name": "pkg-size",
+  "version": "0.0.0-semantic-release",
+  "description": "Measure the size of your npm package distribution",
+  "keywords": [
+    "cli",
+    "pkg-size",
+    "package",
+    "distribution",
+    "size",
+    "npm"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "pkg-size/pkg-size"
+  },
+  "funding": "https://github.com/privatenumber/pkg-size?sponsor=1",
+  "author": {
+    "name": "Hiroki Osame",
+    "email": "hiroki.osame@gmail.com"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "bin": {
+    "pkg-size": "dist/cli/index.cjs"
+  },
+  "main": "dist/index.cjs",
+  "exports": {
+    "require": {
+      "types": "./dist/index.d.cts",
+      "default": "./dist/index.cjs"
+    },
+    "import": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "gfm-comments": "^1.0.0",
+    "pkg-entry-points": "^1.1.2"
+  }
+}
