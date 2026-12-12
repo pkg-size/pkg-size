@@ -108,7 +108,8 @@ Run `pkg-size bundle date-fns -i` to explore one package. Each grid shows the fu
 
 - Use the arrow keys to move and Space to select or deselect an export.
 - Press `m` to switch between minified (default) and unminified output. The picker rebuilds your selection and recalculates the compressed size.
-- Press Tab or Shift+Tab to jump between subpaths. Press Enter on a heading to expand or collapse it. Selections stay active when you collapse a section.
+- Press Tab or Shift+Tab to jump between subpath headings. Press Enter to expand or collapse a section without changing its selection.
+- Press Space on a heading to select every export in that subpath, including any hidden by a filter. If all are selected, Space clears that subpath.
 - Press `/` to filter subpaths and already loaded exports. Press Esc to clear the filter.
 - Press `q` to print the selected imports and their combined size.
 
