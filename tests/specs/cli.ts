@@ -1,3 +1,4 @@
+import fsp from 'node:fs/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { testSuite, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
@@ -7,6 +8,56 @@ import { definePackageJson } from '../utils/package-json.js';
 export default testSuite(({ describe }, pkgSizeCli: PkgSizeCli) => {
 	describe('CLI', ({ describe }) => {
 		describe('General', ({ test }) => {
+			test('bundles selected imports together and checks Markdown without writing', async () => {
+				const marker = '<!-- pkg-size bundle . --exports a,./sub:b -p npm -->';
+				const end = '<!-- /pkg-size -->';
+				const example = '```md\n<!-- pkg-size example -->unchanged<!-- /pkg-size -->\n```';
+				const source = `Start ${marker}?${end} and ${marker}?${end}.\n${example}\n`;
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'local-test',
+						version: '1.0.0',
+						exports: {
+							'.': {
+								import: './index.js',
+								require: './missing.cjs',
+							},
+							'./sub': './sub.js',
+						},
+					}),
+					'index.js': `export default "${'z'.repeat(1000)}"; export const a = 1;`,
+					'sub.js': 'export const b = 2;',
+					'README.md': source,
+				});
+				const run = (...args: string[]) => pkgSizeCli(fixture.path, args);
+				const discovery = await run('exports', '.', '-p', 'npm', '--json');
+				expect(JSON.parse(discovery.stdout)).toEqual({
+					entry: 'local-test',
+					exports: ['a', 'default'],
+					subpaths: ['./sub'],
+				});
+				const selected = await run('bundle', '.', '--exports', 'a,./sub:b', '-p', 'npm', '--json');
+				const result = JSON.parse(selected.stdout);
+				expect(result.size).toBeLessThan(100);
+				expect(result.sizeGzip).toBeGreaterThan(0);
+				expect(result.sizeBrotli).toBeGreaterThan(0);
+				const interactive = await pkgSizeCli(fixture.path, ['bundle', '.', '-i', '-p', 'npm'], '1\ncd ./sub\n1\n1\ncd .\n1\nq\n');
+				expect(interactive.stdout).toContain('.:a, ./sub:b');
+				expect(interactive.stdout).toContain(`${result.size} B minified`);
+				expect(interactive.stdout).toContain('No exports selected');
+				const missing = await run('bundle', '.', '--exports', 'missing', '-p', 'npm');
+				expect(missing.stderr).toContain('No matching export');
+				const read = () => fsp.readFile(`${fixture.path}/README.md`, 'utf8');
+				const stale = await run('update', '--check');
+				expect(stale.stderr).toContain('Stale measurements');
+				expect(await read()).toBe(source);
+				const update = await run('update');
+				expect('exitCode' in update).toBe(false);
+				expect(await read()).toBe(source.replaceAll('?', `${result.size} B`));
+				const check = await run('update', '--check');
+				expect('exitCode' in check).toBe(false);
+			}, 30_000);
+
 			test('install . measures only published files without lifecycle scripts', async () => {
 				const manifest = definePackageJson({
 					name: 'local-test',

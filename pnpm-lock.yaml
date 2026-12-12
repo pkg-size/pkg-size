@@ -7,6 +7,10 @@ settings:
 importers:
 
   .:
+    dependencies:
+      esbuild:
+        specifier: 0.27.0
+        version: 0.27.0
     devDependencies:
       '@types/byte-size':
         specifier: ^8.1.2

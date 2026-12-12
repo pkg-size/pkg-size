@@ -15,6 +15,8 @@
 Command-line tool to:
 - Analyze the publish size of your npm package (what gets uploaded to npm)
 - Measure the install size of any npm packages (including all dependencies)
+- Compare browser bundle sizes for combinations of exports
+- Update measurements in Markdown and check them in CI
 - Analyze your existing `node_modules` directory
 
 <sub>Support this project by ⭐️ starring and sharing it. [Follow me](https://github.com/privatenumber) to see what other cool projects I'm working on! ❤️</sub>
@@ -71,6 +73,35 @@ pkg-size install lodash react --group-by=license # by license type
 pkg-size install lodash react --group-by=author  # by package author
 pkg-size install lodash react --group-by=level   # by dependency depth (0=direct, 1=transitive, etc.)
 ```
+
+### Measure a browser bundle
+
+```sh
+pkg-size exports date-fns@4.1.0 --json
+pkg-size bundle date-fns@4.1.0 --exports format,parse --json
+pkg-size bundle date-fns@4.1.0 --subpath ./format --exports format
+pkg-size bundle date-fns@4.1.0 --exports ./format:format,./parse:parse
+pkg-size bundle . -i
+```
+
+`bundle` and `exports` default to the current package. They use esbuild's browser import conditions. `exports` lists the names esbuild can discover statically, including `default`, and the subpath keys from the package manifest. CommonJS packages may expose only `default`. Replace patterns such as `./*` with concrete paths when measuring.
+
+Without `--exports`, `bundle` measures the whole entry. With `--exports`, it bundles the selected re-exports together so shared code counts once. JSON reports `size` (minified), `sizeGzip` and `sizeBrotli` in bytes. The Node API exposes `getExports(spec, { subpath })` and `getBundleSize(spec, { subpath, exports: ['format', 'parse'] })`.
+
+In interactive mode, enter export numbers separated by spaces to toggle them. Each change shows the combined sizes and the change in minified bytes. Use `/text` to filter, `/` to list all names, `paths` to list subpaths, `cd ./format` or `cd .` to change entries without losing selections, and `q` to finish.
+
+### Update Markdown measurements
+
+Put markers in Markdown text outside fenced code blocks:
+
+```md
+Install: <!-- pkg-size install react react-dom -->?<!-- /pkg-size -->
+Bundle: <!-- pkg-size bundle . --exports format,parse --size gzip -->?<!-- /pkg-size -->
+```
+
+Run `pkg-size update README.md` to replace each value. Run `pkg-size update README.md --check` in CI to fail on stale values without writing. The file defaults to `README.md`. Paths are relative to the working directory. Arguments are whitespace-separated and do not use a shell.
+
+Use `install` for installed bytes, `analyze` for an existing project's dependencies, `publish` for the local tarball, or `bundle` for minified output (`--size gzip` or `--size brotli` for compression). Pin registry versions for repeatable results. A published README contributes to its own package size, so use a separate file for measurements that must stay independent of the text.
 
 ### Analyze existing node_modules
 

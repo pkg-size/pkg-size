@@ -6,6 +6,7 @@ const cliPath = path.resolve('./dist/cli/index.js');
 export type PkgSizeCli = (
 	cwd: string,
 	args?: string[],
+	input?: string,
 ) => Promise<Result | SubprocessError>;
 
 export const createPkgSizeCli = (
@@ -13,8 +14,10 @@ export const createPkgSizeCli = (
 ): PkgSizeCli => (
 	cwd: string,
 	args: string[] = [],
+	input?: string,
 ) => spawn(nodePath, [cliPath, ...args], {
 	cwd,
+	stdin: input === undefined ? undefined : { string: input },
 	env: {
 		PATH: process.env.PATH,
 	},

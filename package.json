@@ -45,6 +45,9 @@
 	"engines": {
 		"node": ">=20.19.0"
 	},
+	"dependencies": {
+		"esbuild": "0.27.0"
+	},
 	"devDependencies": {
 		"@types/byte-size": "^8.1.2",
 		"@types/glob-to-regexp": "^0.4.1",

@@ -17,7 +17,7 @@ const packageManagers = ['npm', 'pnpm', 'yarn'] as const;
 
 type PackageManager = typeof packageManagers[number];
 
-const PackageManagerType = (value: string): PackageManager => {
+export const PackageManagerType = (value: string): PackageManager => {
 	if (!packageManagers.includes(value as PackageManager)) {
 		throw new Error(`Invalid package manager: "${value}". Must be: npm, pnpm, or yarn`);
 	}
