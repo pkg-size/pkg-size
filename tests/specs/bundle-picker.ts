@@ -31,7 +31,7 @@ const keys = {
 
 const createState = () => createPickerState(['.', './fp', './locale'], {
 	subpath: '.',
-	entry: 'pkg',
+	packageName: 'pkg',
 	// 7 is the longest name: 13-column cells, 3 columns in 40 columns
 	exports: ['add', 'addDays', 'format', 'parse', 'sub'],
 });
@@ -137,7 +137,6 @@ export default () => {
 
 			finishLoad(state, './locale', {
 				status: 'loaded',
-				entry: 'pkg/locale',
 				exports: ['enUS', 'ja'],
 			});
 			expect(describeRows(state)).toStrictEqual([
@@ -222,7 +221,7 @@ export default () => {
 			exports[59] = 'evil\u001B[2J';
 			const state = createPickerState(['.'], {
 				subpath: '.',
-				entry: 'pkg',
+				packageName: 'pkg',
 				exports,
 			});
 			const size = {
@@ -246,7 +245,6 @@ export default () => {
 						size: 2048,
 						sizeGzip: 512,
 					},
-					delta: 1024,
 				},
 			}).map(line => ansis.strip(line));
 
@@ -256,7 +254,7 @@ export default () => {
 			expect(frame.some(line => /[\u0000-\u001F]/.test(line))).toBe(false);
 			expect(frame[0]).toContain('pkg?');
 			expect(frame.slice(2, 6).join('\n')).toContain('evil?[2J');
-			expect(frame[7]).toMatch(/Total +2 kB +minified +\+1 kB/);
+			expect(frame[7]).toMatch(/Total +2 kB +minified$/);
 			expect(frame[8]).toMatch(/gzip +512 B/);
 			expect(frame[7].indexOf('B')).toBe(frame[8].indexOf('B'));
 
@@ -291,6 +289,7 @@ export default () => {
 				resolve: (sizes: BundleSizes) => void;
 			}[] = [];
 			const session = {
+				name: 'pkg',
 				discover: async () => ({
 					entry: 'pkg',
 					exports: ['a', 'b', 'c'],
@@ -316,11 +315,13 @@ export default () => {
 				session,
 				subpath: '.',
 				sizes: ['gzip'],
-				title: 'pkg',
+				title: 'pkg@1',
 				input: input as unknown as ReadStream,
 				output: output as unknown as WriteStream,
 			});
 			await waitFor(() => ansis.strip(screen).includes('○ a'));
+			expect(ansis.strip(screen)).toMatch(/▾ pkg\s/);
+			expect(ansis.strip(screen)).toContain('▸ pkg/sub');
 
 			input.write(' ');
 			await waitFor(() => calls.length === 1);

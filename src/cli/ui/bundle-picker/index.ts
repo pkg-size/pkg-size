@@ -101,7 +101,7 @@ export const pickExports = async ({
 	}
 	const state = createPickerState(subpaths, {
 		subpath,
-		entry: initial.entry,
+		packageName: session.name,
 		exports: initial.exports,
 	});
 
@@ -156,10 +156,6 @@ export const pickExports = async ({
 
 	// Coalesced measurement: one build at a time, rerun only for the latest selection
 	let selectionVersion = 0;
-	let previous: {
-		size: number;
-		minify: boolean;
-	} | undefined;
 	const measureLatest = async () => {
 		let target = -1;
 		while (target !== selectionVersion) {
@@ -174,7 +170,6 @@ export const pickExports = async ({
 					next = {
 						status: 'done',
 						sizes: result,
-						delta: previous?.minify === state.minify ? result.size - previous.size : 0,
 					};
 				} catch (error) {
 					next = {
@@ -186,12 +181,6 @@ export const pickExports = async ({
 			// A newer selection makes this result stale; loop to measure it instead
 			if (target === selectionVersion) {
 				measurement = next;
-				previous = next.status === 'done'
-					? {
-						size: next.sizes.size,
-						minify: state.minify,
-					}
-					: undefined;
 			}
 		}
 	};
@@ -208,7 +197,6 @@ export const pickExports = async ({
 			(result) => {
 				finishLoad(state, target, {
 					status: 'loaded',
-					entry: result.entry,
 					exports: result.exports,
 				});
 			},

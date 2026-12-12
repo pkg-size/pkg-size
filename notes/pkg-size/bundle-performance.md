@@ -8,7 +8,9 @@ Load only the requested entry at startup. On 2026-12-13 (macOS arm64, Node 26.15
 
 In a terminal, select `add`, expand `./locale`, filter with `/ja`, and select `ja`. Resizing from 125 to 36 columns kept `ja` focused. The summary showed `7.6 kB minified, 2.7 kB gzip`, consistent with `"size":7639,"sizeGzip":2724` from `node dist/cli/index.mjs bundle 'date-fns@4.1.0{add}' 'date-fns/locale{ja}' --json`. The [picker tests](../../tests/specs/bundle-picker.ts) also cover rapid toggles: clearing the last selection completes synchronously, so a second toggle in the same input chunk must be able to start a new build immediately.
 
-Minification changes the consumer build, so the picker reuses the installation and discovered exports. In the same terminal command, selecting `add` and pressing `m` twice changed the total from `760 B` to `9.5 kB` and back. The picker only shows a size change between selections measured in the same mode. The [driver test](../../tests/specs/bundle-picker.ts) changes mode during an active build and immediately quits to verify that the final summary uses the new mode.
+Minification changes the consumer build, so the picker reuses the installation and discovered exports. In the same terminal command, selecting `add` and pressing `m` twice changed the total from `760 B` to `9.5 kB` and back. The [driver test](../../tests/specs/bundle-picker.ts) changes mode during an active build and immediately quits to verify that the final summary uses the new mode.
+
+The picker shows only the current totals. A change next to `minified` looked like the effect of minification, even though it compared two selections. Rapid input can also skip intermediate builds, so the difference between completed builds need not represent the last export toggled.
 
 ## Method
 

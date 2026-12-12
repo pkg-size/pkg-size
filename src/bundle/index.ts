@@ -175,6 +175,7 @@ const createSession = (directory: string, name: string) => {
 		};
 	};
 	return {
+		name,
 		discover,
 		measure,
 		measureImports: (entries: Entry[], requested: BundleOptions['sizes'], minify?: boolean) => measureImports(directory, entries, requested, minify),

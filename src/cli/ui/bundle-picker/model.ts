@@ -13,7 +13,6 @@ export type Load =
 	| { status: 'loading' }
 	| {
 		status: 'loaded';
-		entry: string;
 		exports: string[];
 	}
 	| {
@@ -23,6 +22,7 @@ export type Load =
 
 export type Section = {
 	subpath: string;
+	entry: string;
 	load: Load;
 	expanded: boolean;
 };
@@ -100,27 +100,21 @@ export const createPickerState = (
 	subpaths: string[],
 	initial: {
 		subpath: string;
-		entry: string;
+		packageName: string;
 		exports: string[];
 	},
 ): PickerState => ({
-	sections: subpaths.map(subpath => (
-		subpath === initial.subpath
+	sections: subpaths.map(subpath => ({
+		subpath,
+		entry: initial.packageName + subpath.slice(1),
+		expanded: subpath === initial.subpath,
+		load: subpath === initial.subpath
 			? {
-				subpath,
-				load: {
-					status: 'loaded',
-					entry: initial.entry,
-					exports: initial.exports,
-				},
-				expanded: true,
+				status: 'loaded',
+				exports: initial.exports,
 			}
-			: {
-				subpath,
-				load: { status: 'idle' },
-				expanded: false,
-			}
-	)),
+			: { status: 'idle' },
+	})),
 	selected: new Map(),
 	focus: {
 		subpath: initial.subpath,
@@ -185,7 +179,8 @@ export const computeLayout = (state: PickerState, width: number): Row[] => {
 	const query = state.filter.toLowerCase();
 	for (const section of state.sections) {
 		const { load } = section;
-		const subpathMatches = section.subpath.toLowerCase().includes(query);
+		const subpathMatches = section.subpath.toLowerCase().includes(query)
+			|| (query.includes('/') && section.entry.toLowerCase().includes(query));
 		let names: string[] = [];
 		if (load.status === 'loaded') {
 			names = subpathMatches
@@ -490,11 +485,11 @@ export const selectionEntries = (state: PickerState) => {
 			groups.set(subpath, [name]);
 		}
 	}
-	return state.sections.flatMap(({ subpath, load }) => {
+	return state.sections.flatMap(({ subpath, entry, load }) => {
 		const names = groups.get(subpath);
 		return names && load.status === 'loaded'
 			? [{
-				entry: load.entry,
+				entry,
 				exports: names,
 			}]
 			: [];

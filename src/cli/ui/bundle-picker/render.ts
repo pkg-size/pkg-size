@@ -17,7 +17,6 @@ export type Measurement =
 	| {
 		status: 'done';
 		sizes: BundleSizes;
-		delta: number;
 	}
 	| {
 		status: 'error';
@@ -56,7 +55,7 @@ const headerSegments = (
 	focused: boolean,
 ): Segment[] => {
 	const { section, matches } = row;
-	const label = `${section.expanded ? '▾' : '▸'} ${sanitize(section.subpath)}`;
+	const label = `${section.expanded ? '▾' : '▸'} ${sanitize(section.entry)}`;
 	const segments: Segment[] = [
 		[focused ? '› ' : '  ', ansis.cyan],
 		[label, focused ? ansis.cyan.bold : (section.expanded ? ansis.bold : undefined)],
@@ -109,13 +108,11 @@ const itemSegments = (
 export const renderTotals = (measurement: Measurement, minify: boolean, width: number) => {
 	const sizes = measurement.status === 'done' ? measurement.sizes : undefined;
 	const total = sizes ? formatSize(sizes.size) : (measurement.status === 'idle' ? '0 B' : '…');
-	const delta = measurement.status === 'done' ? measurement.delta : 0;
-	const change = delta ? `  ${delta > 0 ? '+' : '-'}${formatSize(Math.abs(delta))}` : '';
 	const lines = [compose([
 		['  Total   ', ansis.bold],
 		[total.padStart(9), ansis.cyan.bold],
 		[minify ? '  minified' : '  unminified', ansis.dim],
-	], width, change)];
+	], width)];
 	if (measurement.status === 'error') {
 		lines.push(compose([[`  ${sanitize(measurement.message.split('\n', 1)[0])}`, ansis.red]], width));
 	} else if (sizes) {

@@ -149,7 +149,6 @@ const bundle = () => cli({
 				console.log(renderTotals({
 					status: 'done',
 					sizes: picked.sizes,
-					delta: 0,
 				}, picked.minify, stdout.columns).join('\n'));
 			}
 		});
