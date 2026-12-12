@@ -4,6 +4,18 @@ Verified 2026-12-12 with `pnpm build` followed by `CI=1 NO_COLOR=1 pnpm test`. T
 
 ## Markdown comments
 
+### What changes a checked value?
+
+Tested ten built packages on 2026-12-13 with the [compiled CLI](https://github.com/pkg-size/pkg-size/commit/b9477ce), Node 26.15.0, pnpm 12.29.0 and macOS arm64. These are observations about local inputs, not reference sizes for registry versions.
+
+- `markdown README.md --check` passed ten times with a pnpm user agent. Without the user agent, [detection](../../src/utils/package-manager.ts) chose npm and two files failed. Compare `install . --json` with `-p npm` and `-p pnpm`. In one case the entire difference (20,391,342 vs 19,931,581 bytes) was an extra physical copy of `magic-string@0.30.21`. Use `install . -p pnpm` in a marker to fix the manager. This does not pin its version or freeze dependency resolution.
+- Passing `--os=linux --cpu=x64 --libc=glibc` to the [consumer's pnpm install](../../src/install/consumer.ts) changed three totals by +663,832, +3,381,434 and +3,320,547 bytes. The second installation included both GNU and musl Rollup binaries. Treat these as package selection results, not measurements on a Linux host. Compare package lists on native runners before promising target equivalence.
+- Compare `install . -p pnpm --json` with the same command on the absolute path to a `pnpm pack` archive from a disposable copy. For five installations, the differences matched the reduction in manifest size after cleanup (758 to 1,778 bytes). None changed the displayed value. Five `bundle` comparisons matched exactly in gzip bytes. Do not run pack recursively in a prepack hook.
+- Passing `--offline` to the consumer's pnpm install preserved all ten checks with a warm store. With empty store and metadata directories, a dependency-free bundle passed but an install requiring `esbuild@~0.28.0` failed. The CLI printed the failed command. Capturing pnpm stdout separately revealed the missing metadata. Preserve the underlying diagnostic when reporting installation failures.
+- For three dependency-free local bundles, a temporary pnpm substitute extracted the prepared archive into the disposable consumer's `node_modules` and wrote the dependency mapping. Six alternating pairs per package with `/usr/bin/time -l` on the compiled Markdown check reduced median wall times from 140 to 90, 130 to 80 and 150 to 100 ms. Median peak RSS changed by at most 0.1 MiB (100 to 104 MiB). All checks passed. Separate `bundle . -p pnpm --json` runs matched the entire parsed result for each package, including module records. Keep the consumer isolated so undeclared dependencies cannot resolve from the development checkout.
+
+### Parsing and formatting
+
 Scanning for fences alone misses inline and indented code. The [Markdown command](../../src/cli/commands/markdown.ts) uses comment offsets from `gfm-comments` 1.0.0 so it can replace a value without reformatting the document. The fixture puts an invalid query in all three kinds of code. `markdown README.md guide.md --check` reported `Stale measurements in README.md, guide.md`, and the update preserved all three examples. Recheck these cases if the parser changes.
 
 The tarball and the sum of individually compressed files answer different questions. A plain `publish` marker measures the archive. Explicit `--size gzip` uses the [same file total](../../src/cli/measure-publish.ts) as the CLI. The fixture compares the marker with the sum of `sizeGzip` values from `publish ./pkg --size gzip --json`.
@@ -15,6 +27,8 @@ Listing manifest keys would offer `./*` and `./private` for a package with `"./*
 The [bundle session](../../src/bundle/index.ts) caches those candidates for one installation. Rolldown resolves the selected path for the browser. If the list must guarantee browser compatibility, test conditional entries before treating discovery as validation.
 
 ## Browser measurements
+
+Inspecting the final chunks of six local bundles with Rolldown 1.5.0 showed built-ins in `imports` for four, no `dynamicImports` and no logged warnings. One emitted chunk retained a call equivalent to `createRequire(import.meta.url)('expect')`. Its imports listed `node:module` and six other built-ins but omitted `expect`. Report emitted external imports as such. Neither an empty warning list nor the absence of a package in the module graph proves the bundle is self-contained.
 
 Browser conditions select a package entry. They do not determine whether a runtime supplies Node built-ins. Always mark built-ins external with `external: isBuiltin` so the measurement counts the emitted imports without bundling replacements. Reject `UNRESOLVED_IMPORT` for missing dependencies because Rolldown 1.5.0 would otherwise leave those external too. The [CLI fixture](../../tests/specs/cli.ts) covers `node:fs`, `path` and a missing package.
 
