@@ -4,7 +4,7 @@ import type { Key } from './keys.js';
 export const INDENT = 3;
 export const GAP = 2;
 
-/** `[x] ` */
+/** Focus indicator, circle and surrounding space */
 export const MARK_WIDTH = 4;
 const MAX_NAME_WIDTH = 40;
 
@@ -47,6 +47,7 @@ export type PickerState = {
 	goalX: number;
 	filter: string;
 	editingFilter: boolean;
+	minify: boolean;
 	scrollTop: number;
 };
 
@@ -128,6 +129,7 @@ export const createPickerState = (
 	goalX: INDENT,
 	filter: '',
 	editingFilter: false,
+	minify: true,
 	scrollTop: 0,
 });
 
@@ -432,6 +434,10 @@ export const handleKey = (state: PickerState, key: Key, view: View): Effect => {
 	if (key.name === 'char') {
 		if (key.char === 'q') {
 			return { type: 'finish' };
+		}
+		if (key.char === 'm') {
+			state.minify = !state.minify;
+			return { type: 'selection' };
 		}
 		if (key.char === '/') {
 			state.editingFilter = true;

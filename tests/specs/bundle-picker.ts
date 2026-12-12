@@ -205,6 +205,9 @@ export default () => {
 			expect(state.focus.name).toBe('addDays');
 			// Typed `q` is filter text while editing, not quit
 			expect(press(state, '/q')).toStrictEqual([{ type: 'none' }, { type: 'none' }]);
+			press(state, 'm');
+			expect(state.filter).toBe('dayqm');
+			expect(state.minify).toBe(true);
 			expect(describeRows(state)).toStrictEqual([]);
 
 			press(state, '\u001B');
@@ -235,7 +238,7 @@ export default () => {
 				state,
 				rows,
 				width: size.width,
-				height: 8,
+				height: 11,
 				title: 'pkg\u0007',
 				measurement: {
 					status: 'done',
@@ -247,13 +250,15 @@ export default () => {
 				},
 			}).map(line => ansis.strip(line));
 
-			expect(frame).toHaveLength(8);
+			expect(frame).toHaveLength(11);
 			expect(frame.every(line => line.length <= size.width)).toBe(true);
 			// eslint-disable-next-line no-control-regex
 			expect(frame.some(line => /[\u0000-\u001F]/.test(line))).toBe(false);
 			expect(frame[0]).toContain('pkg?');
 			expect(frame.slice(2, 6).join('\n')).toContain('evil?[2J');
-			expect(frame[6]).toContain('2 kB minified, 512 B gzip');
+			expect(frame[7]).toMatch(/Total +2 kB +minified +\+1 kB/);
+			expect(frame[8]).toMatch(/gzip +512 B/);
+			expect(frame[7].indexOf('B')).toBe(frame[8].indexOf('B'));
 
 			// Resizing keeps the focused export and scrolls it into view
 			const wide = computeLayout(state, 80);
@@ -281,6 +286,7 @@ export default () => {
 				screen += chunk.toString();
 			});
 			const calls: {
+				minify: boolean;
 				entries: { exports: string[] }[];
 				resolve: (sizes: BundleSizes) => void;
 			}[] = [];
@@ -290,9 +296,10 @@ export default () => {
 					exports: ['a', 'b', 'c'],
 					subpaths: ['./sub'],
 				}),
-				measureImports: (entries: { exports: string[] }[]) => {
+				measureImports: (entries: { exports: string[] }[], _sizes: unknown, minify: boolean) => {
 					const { promise, resolve } = Promise.withResolvers<BundleSizes>();
 					calls.push({
+						minify,
 						entries,
 						resolve,
 					});
@@ -313,13 +320,14 @@ export default () => {
 				input: input as unknown as ReadStream,
 				output: output as unknown as WriteStream,
 			});
-			await waitFor(() => screen.includes('[ ] a'));
+			await waitFor(() => ansis.strip(screen).includes('○ a'));
 
 			input.write(' ');
 			await waitFor(() => calls.length === 1);
 			// Deselect the last export and reselect it in one input chunk.
 			calls[0].resolve({ size: 4 });
-			await waitFor(() => screen.includes('4 B minified'));
+			await waitFor(() => ansis.strip(screen).includes('4 B  minified'));
+			expect(calls[0].minify).toBe(true);
 			input.write('  ');
 			await tick();
 			expect(calls).toHaveLength(2);
@@ -335,19 +343,24 @@ export default () => {
 				exports: ['a', 'b', 'c'],
 			}]);
 
-			input.write('q');
+			input.write('mq');
 			await tick();
 			// Quitting waits for the running build before the session can be disposed
 			const raced = await Promise.race([picking, tick().then(() => 'pending')]);
 			expect(raced).toBe('pending');
 			expect(rawMode).toStrictEqual([true, false]);
 
-			calls[2].resolve({
+			calls[2].resolve({ size: 1 });
+			await waitFor(() => calls.length === 4);
+			expect(calls[3].entries).toStrictEqual(calls[2].entries);
+			expect(calls[3].minify).toBe(false);
+			calls[3].resolve({
 				size: 3,
 				sizeGzip: 2,
 			});
 			expect(await picking).toStrictEqual({
 				type: 'finish',
+				minify: false,
 				selection: [{
 					entry: 'pkg',
 					exports: ['a', 'b', 'c'],
@@ -358,7 +371,7 @@ export default () => {
 				},
 			});
 			expect(screen.endsWith('\u001B[?1049l')).toBe(true);
-			expect(screen).not.toContain('1 B minified');
+			expect(ansis.strip(screen)).not.toContain('1 B  minified');
 		});
 	});
 };

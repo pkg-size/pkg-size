@@ -7,6 +7,7 @@ import { withConsumer } from '../../install/consumer.js';
 import { parseBundleSelectors, moduleInstallSpec } from '../../bundle/selector.js';
 import { formatBundleSizes } from '../ui/format.js';
 import { pickExports } from '../ui/bundle-picker/index.js';
+import { renderTotals } from '../ui/bundle-picker/render.js';
 import { packageManagerFlag, SizeTypeValidator } from '../flags.js';
 
 // Numbered prompt for piped input; terminals get the full-screen picker
@@ -145,7 +146,11 @@ const bundle = () => cli({
 			const lines = picked.selection.map(({ entry, exports }) => `${entry}{${exports.join(',')}}`);
 			console.log(lines.join('\n') || 'No exports selected');
 			if (picked.sizes) {
-				console.log(formatBundleSizes(picked.sizes));
+				console.log(renderTotals({
+					status: 'done',
+					sizes: picked.sizes,
+					delta: 0,
+				}, picked.minify, stdout.columns).join('\n'));
 			}
 		});
 		return;

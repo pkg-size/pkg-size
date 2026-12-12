@@ -5,7 +5,7 @@ import {
 	createPickerState, computeLayout, ensureVisible, finishLoad, handleKey, selectionEntries,
 	type View,
 } from './model.js';
-import { CHROME_LINES, renderFrame, type Measurement } from './render.js';
+import { getViewportHeight, renderFrame, type Measurement } from './render.js';
 
 const ALT_SCREEN_ON = '\u001B[?1049h';
 const ALT_SCREEN_OFF = '\u001B[?1049l';
@@ -24,6 +24,7 @@ type PickResult =
 	| { type: 'abort' }
 	| {
 		type: 'finish';
+		minify: boolean;
 		selection: ReturnType<typeof selectionEntries>;
 		sizes: BundleSizes | undefined;
 	};
@@ -124,7 +125,7 @@ export const pickExports = async ({
 			// One spare column avoids the pending-wrap state at the right margin
 			width: Math.max(10, (output.columns || 80) - 1),
 			height,
-			viewportHeight: Math.max(1, height - CHROME_LINES),
+			viewportHeight: getViewportHeight(height),
 		};
 	};
 	const render = () => {
@@ -155,7 +156,10 @@ export const pickExports = async ({
 
 	// Coalesced measurement: one build at a time, rerun only for the latest selection
 	let selectionVersion = 0;
-	let acceptedSize = 0;
+	let previous: {
+		size: number;
+		minify: boolean;
+	} | undefined;
 	const measureLatest = async () => {
 		let target = -1;
 		while (target !== selectionVersion) {
@@ -166,11 +170,11 @@ export const pickExports = async ({
 				next = { status: 'idle' };
 			} else {
 				try {
-					const result: BundleSizes = await session.measureImports(entries, sizes);
+					const result: BundleSizes = await session.measureImports(entries, sizes, state.minify);
 					next = {
 						status: 'done',
 						sizes: result,
-						delta: result.size - acceptedSize,
+						delta: previous?.minify === state.minify ? result.size - previous.size : 0,
 					};
 				} catch (error) {
 					next = {
@@ -182,7 +186,12 @@ export const pickExports = async ({
 			// A newer selection makes this result stale; loop to measure it instead
 			if (target === selectionVersion) {
 				measurement = next;
-				acceptedSize = next.status === 'done' ? next.sizes.size : (next.status === 'idle' ? 0 : acceptedSize);
+				previous = next.status === 'done'
+					? {
+						size: next.sizes.size,
+						minify: state.minify,
+					}
+					: undefined;
 			}
 		}
 	};
@@ -269,6 +278,7 @@ export const pickExports = async ({
 	}
 	return {
 		type: 'finish',
+		minify: state.minify,
 		selection: selectionEntries(state),
 		sizes: final.status === 'done' ? final.sizes : undefined,
 	};

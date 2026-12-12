@@ -27,7 +27,7 @@ const importPath = (name: string, subpath = '.') => {
 	return `${name}/${parts.join('/')}`;
 };
 
-const bundle = async (directory: string, input: string, source?: string) => {
+const bundle = async (directory: string, input: string, source?: string, minify = true) => {
 	let unresolved: string | undefined;
 	const result = await build({
 		cwd: directory,
@@ -37,7 +37,7 @@ const bundle = async (directory: string, input: string, source?: string) => {
 		write: false,
 		output: {
 			format: 'esm',
-			minify: true,
+			minify,
 			codeSplitting: false,
 		},
 		onLog: (_level, log) => {
@@ -114,7 +114,7 @@ type Entry = {
 	exports: string[];
 };
 
-const measureImports = async (directory: string, entries: Entry[], requested: BundleOptions['sizes']) => {
+const measureImports = async (directory: string, entries: Entry[], requested: BundleOptions['sizes'], minify = true) => {
 	const aliases = new Set<string>();
 	const statements: string[] = [];
 	for (const { entry, exports: names } of entries) {
@@ -131,7 +131,7 @@ const measureImports = async (directory: string, entries: Entry[], requested: Bu
 			statements.push(`export {${JSON.stringify(symbol)} as ${JSON.stringify(alias)}} from ${source};`);
 		}
 	}
-	return sizes(await bundle(directory, path.join(directory, 'consumer.mjs'), statements.join('\n')), requested);
+	return sizes(await bundle(directory, path.join(directory, 'consumer.mjs'), statements.join('\n'), minify), requested);
 };
 
 const createSession = (directory: string, name: string) => {
@@ -177,7 +177,7 @@ const createSession = (directory: string, name: string) => {
 	return {
 		discover,
 		measure,
-		measureImports: (entries: Entry[], requested: BundleOptions['sizes']) => measureImports(directory, entries, requested),
+		measureImports: (entries: Entry[], requested: BundleOptions['sizes'], minify?: boolean) => measureImports(directory, entries, requested, minify),
 	};
 };
 

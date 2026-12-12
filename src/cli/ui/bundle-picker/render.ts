@@ -1,12 +1,15 @@
 import ansis from 'ansis';
 import type { BundleSizes } from '../../../bundle/index.js';
-import { formatBundleSizes, formatSize } from '../format.js';
+import { formatSize } from '../format.js';
 import {
 	GAP, INDENT, MARK_WIDTH, selectionKey, type PickerState, type Row,
 } from './model.js';
 
-/** Title, filter or rule, status, and hints around the scrolling viewport */
-export const CHROME_LINES = 4;
+// Short terminals share the title and filter row and omit the divider and extra hint.
+const compact = (height: number) => height < 10;
+export const getViewportHeight = (height: number) => (
+	Math.max(1, height - (compact(height) ? 4 : 7))
+);
 
 export type Measurement =
 	| { status: 'idle' }
@@ -51,13 +54,12 @@ const truncate = (text: string, width: number) => (
 const headerSegments = (
 	row: Row & { kind: 'header' },
 	focused: boolean,
-	selectedCount: number,
 ): Segment[] => {
 	const { section, matches } = row;
 	const label = `${section.expanded ? '▾' : '▸'} ${sanitize(section.subpath)}`;
 	const segments: Segment[] = [
-		[focused ? '>' : ' '],
-		[label, focused ? ansis.inverse.bold : (section.expanded ? ansis.bold : undefined)],
+		[focused ? '› ' : '  ', ansis.cyan],
+		[label, focused ? ansis.cyan.bold : (section.expanded ? ansis.bold : undefined)],
 	];
 	const { load } = section;
 	switch (load.status) {
@@ -80,9 +82,6 @@ const headerSegments = (
 		// Idle sections have no metadata until discovered
 		default:
 	}
-	if (selectedCount > 0) {
-		segments.push([` · ${selectedCount} selected`, ansis.green]);
-	}
 	return segments;
 };
 
@@ -91,61 +90,49 @@ const itemSegments = (
 	state: PickerState,
 	focusedName: string | undefined,
 ): Segment[] => {
-	const segments: Segment[] = [[' '.repeat(INDENT - 1)]];
+	const segments: Segment[] = [[' '.repeat(INDENT)]];
 	const labelWidth = row.cellWidth - GAP;
 	for (const { name } of row.cells) {
 		const checked = state.selected.has(selectionKey(row.section.subpath, name));
-		const text = truncate(sanitize(name), labelWidth - MARK_WIDTH).padEnd(labelWidth - MARK_WIDTH);
-		const mark = checked ? '[x]' : '[ ]';
-		if (name === focusedName) {
-			segments.push(['>'], [`${mark} ${text}`, checked ? ansis.inverse.green : ansis.inverse]);
-		} else {
-			segments.push(
-				[` ${mark}`, checked ? ansis.green.bold : ansis.dim],
-				[` ${text}`, checked ? ansis.green : undefined],
-			);
-		}
-		segments.push([' '.repeat(GAP - 1)]);
+		const text = truncate(sanitize(name), labelWidth - MARK_WIDTH);
+		const focused = name === focusedName;
+		segments.push(
+			[focused ? '› ' : '  ', ansis.cyan.bold],
+			[checked ? '● ' : '○ ', checked || focused ? ansis.cyan : ansis.dim],
+			[text, focused ? ansis.bold.underline : (checked ? ansis.cyan : undefined)],
+			[' '.repeat(Math.max(0, row.cellWidth - MARK_WIDTH - text.length))],
+		);
 	}
 	return segments;
 };
 
-const statusSegments = (state: PickerState, measurement: Measurement, width: number): Segment[] => {
-	const count = state.selected.size;
-	const segments: Segment[] = [[` ${count} selected  `, ansis.bold]];
-	switch (measurement.status) {
-		case 'idle': {
-			segments.push(['Select exports to measure their combined bundle', ansis.dim]);
-			break;
-		}
-		case 'measuring': {
-			segments.push(['measuring…', ansis.yellow]);
-			break;
-		}
-		case 'done': {
-			const total = formatBundleSizes(measurement.sizes);
-			if (segments[0][0].length + total.length > width) {
-				segments[0][0] = ` ${count}× `;
-				segments.push([total.replace('minified', 'min'), ansis.cyan.bold]);
-				return segments;
-			}
-			segments.push([total, ansis.cyan.bold]);
-			const { delta } = measurement;
-			if (delta !== 0) {
-				segments.push([`  ${delta > 0 ? '+' : '-'}${formatSize(Math.abs(delta))}`, ansis.dim]);
-			}
-			break;
-		}
-		default: {
-			segments.push([sanitize(measurement.message.split('\n', 1)[0]), ansis.red]);
+export const renderTotals = (measurement: Measurement, minify: boolean, width: number) => {
+	const sizes = measurement.status === 'done' ? measurement.sizes : undefined;
+	const total = sizes ? formatSize(sizes.size) : (measurement.status === 'idle' ? '0 B' : '…');
+	const delta = measurement.status === 'done' ? measurement.delta : 0;
+	const change = delta ? `  ${delta > 0 ? '+' : '-'}${formatSize(Math.abs(delta))}` : '';
+	const lines = [compose([
+		['  Total   ', ansis.bold],
+		[total.padStart(9), ansis.cyan.bold],
+		[minify ? '  minified' : '  unminified', ansis.dim],
+	], width, change)];
+	if (measurement.status === 'error') {
+		lines.push(compose([[`  ${sanitize(measurement.message.split('\n', 1)[0])}`, ansis.red]], width));
+	} else if (sizes) {
+		const compressed = sizes.sizeGzip ?? sizes.sizeBrotli;
+		if (compressed !== undefined) {
+			lines.push(compose([
+				[sizes.sizeGzip === undefined ? '  Brotli  ' : '  gzip    ', ansis.dim],
+				[formatSize(compressed).padStart(9)],
+			], width));
 		}
 	}
-	return segments;
+	return lines;
 };
 
-const filterSegments = (state: PickerState, width: number): Segment[] => {
+const filterSegments = (state: PickerState): Segment[] => {
 	if (!state.editingFilter && !state.filter) {
-		return [['─'.repeat(width), ansis.dim]];
+		return [];
 	}
 	const segments: Segment[] = [[' / ', ansis.cyan.bold], [sanitize(state.filter)]];
 	if (state.editingFilter) {
@@ -154,11 +141,15 @@ const filterSegments = (state: PickerState, width: number): Segment[] => {
 	return segments;
 };
 
-const hints = (editingFilter: boolean) => (
-	editingFilter
-		? ' type to filter · ↑↓ list · enter keep · esc clear'
-		: ' ←↑↓→ move · space select/expand · tab section · / filter · esc clear · q done'
-);
+const hints = (editingFilter: boolean, width: number) => {
+	if (editingFilter) {
+		return ['', '  enter keep   esc clear'];
+	}
+	if (width < 69) {
+		return ['  ↑↓←→ move   space toggle', '  / find   m minify   q done'];
+	}
+	return ['', '  ↑↓←→ move   space toggle   tab jump   / filter   m minify   q done'];
+};
 
 /** Renders exactly `height` lines, each at most `width` columns */
 export const renderFrame = ({
@@ -171,19 +162,11 @@ export const renderFrame = ({
 	title: string;
 	measurement: Measurement;
 }) => {
-	const viewportHeight = Math.max(1, height - CHROME_LINES);
-	const selectedCounts = new Map<string, number>();
-	for (const { subpath } of state.selected.values()) {
-		selectedCounts.set(subpath, (selectedCounts.get(subpath) ?? 0) + 1);
-	}
-	const entryCount = state.sections.length;
-	const lines = [
-		compose([
-			[' pkg-size bundle ', ansis.bold],
-			[sanitize(title), ansis.cyan],
-		], width, `  ${entryCount} entry point${entryCount === 1 ? '' : 's'}`),
-		compose(filterSegments(state, width), width),
-	];
+	const viewportHeight = getViewportHeight(height);
+	const heading = compose([[`  ${sanitize(title)}`, ansis.bold]], width, `   ${state.selected.size} selected`);
+	const filter = compose(filterSegments(state), width);
+	const lines = compact(height) ? [filter || heading] : [heading, filter];
+	const viewportEnd = lines.length + viewportHeight;
 
 	const { focus } = state;
 	for (const row of rows.slice(state.scrollTop, state.scrollTop + viewportHeight)) {
@@ -193,7 +176,6 @@ export const renderFrame = ({
 			segments = headerSegments(
 				row,
 				isFocusedSection && focus.name === undefined,
-				selectedCounts.get(row.section.subpath) ?? 0,
 			);
 		} else if (row.kind === 'items') {
 			segments = itemSegments(row, state, isFocusedSection ? focus.name : undefined);
@@ -205,14 +187,19 @@ export const renderFrame = ({
 	if (rows.length === 0) {
 		lines.push(compose([[' '.repeat(INDENT)], ['No entry points or exports match the filter', ansis.dim]], width));
 	}
-	while (lines.length < 2 + viewportHeight) {
+	while (lines.length < viewportEnd) {
 		lines.push('');
 	}
 
-	const status = statusSegments(state, measurement, width);
-	const last = Math.min(rows.length, state.scrollTop + viewportHeight);
-	const range = rows.length > viewportHeight ? `  rows ${state.scrollTop + 1}-${last} of ${rows.length}` : '';
-	const help = width < 77 && !state.editingFilter ? ' ←↑↓→  space  tab  / find  q quit' : hints(state.editingFilter);
-	lines.push(compose(status, width, range), compose([[help, ansis.dim]], width));
+	const [total, compressed = ''] = renderTotals(measurement, state.minify, width);
+	const [movement, controls] = hints(state.editingFilter, width);
+	if (!compact(height)) {
+		lines.push(ansis.dim('─'.repeat(width)));
+	}
+	lines.push(total, compressed);
+	if (!compact(height)) {
+		lines.push(ansis.dim(movement.slice(0, width)));
+	}
+	lines.push(ansis.dim(controls.slice(0, width)));
 	return lines.slice(0, height);
 };
