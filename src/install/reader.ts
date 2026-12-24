@@ -42,14 +42,31 @@ const attributePackages = (
 	}
 };
 
+const resolveInstallation = async (nodeModulesPath: string) => {
+	try {
+		return await fsp.realpath(nodeModulesPath);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+			throw error;
+		}
+		// Preserve an empty analysis for an existing project with no dependencies.
+		const project = path.dirname(nodeModulesPath);
+		await fsp.stat(project);
+		const manifest = await readManifest(project);
+		if (dependencyNames(manifest).length || Object.keys(manifest.devDependencies ?? {}).length) {
+			throw new Error(`Missing ${nodeModulesPath}. Install the project's dependencies first.`);
+		}
+	}
+};
+
 export const getNodeModulesPackages = async (
 	nodeModulesPath: string,
 ): Promise<InstalledPackage[]> => {
-	const sizes = await crawlNodeModulesOnce(nodeModulesPath);
-	if (sizes.size === 0) {
+	const directory = await resolveInstallation(nodeModulesPath);
+	if (!directory) {
 		return [];
 	}
-	const directory = await fsp.realpath(nodeModulesPath);
+	const sizes = await crawlNodeModulesOnce(directory);
 	const entries = await pMap([...sizes.keys()].sort(), async (key) => {
 		const manifest = await readManifest(path.join(directory, key));
 		const pkg: InstalledPackage = {

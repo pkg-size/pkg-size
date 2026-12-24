@@ -28,7 +28,9 @@ export const resolveSpec = (spec: string) => {
 	return path.resolve(spec.replace(/^file:/, ''));
 };
 
-const prepareSpec = async (spec: string, directory: string) => {
+type OnPack = (directory: string, files: string[]) => void;
+
+const prepareSpec = async (spec: string, directory: string, onPack?: OnPack) => {
 	const source = resolveSpec(spec);
 	if (!path.isAbsolute(source)) {
 		return { source };
@@ -40,6 +42,9 @@ const prepareSpec = async (spec: string, directory: string) => {
 	// npm 10 can run prepare even with `npm pack --ignore-scripts`.
 	const manifest: PackageJson = JSON.parse(await fsp.readFile(path.join(source, 'package.json'), 'utf8'));
 	const entries = await getPacklist(source, manifest);
+	if (onPack) {
+		onPack(await fsp.realpath(source), entries);
+	}
 	const destination = await fsp.mkdtemp(path.join(directory, 'pack-'));
 	const tarball = path.join(destination, 'package.tgz');
 	await pipeline(
@@ -90,9 +95,17 @@ const standaloneName = (manifest?: PackageJson) => {
 	}
 };
 
-const install = async (packageManager: string, args: string[], cwd: string) => {
+const install = async (
+	packageManager: string,
+	args: string[],
+	cwd: string,
+	env?: NodeJS.ProcessEnv,
+) => {
 	try {
-		return await spawn(packageManager, args, { cwd });
+		return await spawn(packageManager, args, {
+			cwd,
+			env,
+		});
 	} catch (error) {
 		if (!(error instanceof SubprocessError)) {
 			throw error;
@@ -109,16 +122,28 @@ const install = async (packageManager: string, args: string[], cwd: string) => {
 	}
 };
 
+const installYarn = async (sources: string[], directory: string) => {
+	const { stdout } = await install('yarn', ['--version'], directory);
+	if (stdout.startsWith('1.')) {
+		return install('yarn', ['add', '--ignore-scripts', ...sources], directory);
+	}
+	return install('yarn', ['add', '--mode=skip-build', ...sources], directory, {
+		YARN_NODE_LINKER: 'node-modules',
+		YARN_ENABLE_SCRIPTS: 'false',
+	});
+};
+
 const prepareConsumer = async (
 	directory: string,
 	packageManager: string,
 	specs: string[],
 	purpose: 'install' | 'bundle',
+	onPack?: OnPack,
 ) => {
 	const consumerManifest = path.join(directory, 'package.json');
 	const sources = [];
 	for (const spec of specs) {
-		const { source, manifest } = await prepareSpec(spec, directory);
+		const { source, manifest } = await prepareSpec(spec, directory, onPack);
 		const name = purpose === 'bundle' && specs.length === 1 && standaloneName(manifest);
 		if (name) {
 			await pipeline(
@@ -135,7 +160,11 @@ const prepareConsumer = async (
 		sources.push(source);
 	}
 	await fsp.writeFile(consumerManifest, '{}');
-	const args = [packageManager === 'yarn' ? 'add' : 'install', '--ignore-scripts'];
+	if (packageManager === 'yarn') {
+		const result = await installYarn(sources, directory);
+		return result.durationMs;
+	}
+	const args = ['install', '--ignore-scripts'];
 	if (packageManager === 'pnpm') {
 		// The scanner needs files inside the project. Only share links for registry imports.
 		const shared = purpose === 'bundle' && sources.every(source => /^(?:@[\w.-]+\/)?[\w.-]+(?:@[^/:\\]+)?$/.test(source));
@@ -150,14 +179,16 @@ const prepareConsumer = async (
 
 export const withConsumer = async <T>(
 	specs: string[],
-	options: InstallSizeOptions,
+	options: InstallSizeOptions & { onPack?: OnPack },
 	purpose: 'install' | 'bundle',
 	measure: (consumer: Consumer) => Promise<T>,
 ): Promise<T> => {
 	const packageManager = options.packageManager ?? detectPackageManager();
 	await using project = await createDisposableDirectory(options.tempDirectory);
 	const directory = path.resolve(project.path);
-	const installTime = await prepareConsumer(directory, packageManager, specs, purpose);
+	const installTime = await prepareConsumer(
+		directory, packageManager, specs, purpose, options.onPack,
+	);
 	return await measure({
 		directory,
 		packageManager,

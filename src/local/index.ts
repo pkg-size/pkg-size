@@ -16,8 +16,17 @@ const getTarballSize = async (
 ) => {
 	let totalSize = 0;
 	const packStream = tarFs.pack(packagePath, {
-		// clone array because tar-fs mutates it
-		entries: entries.slice(),
+		entries: entries.toSorted(),
+		// Checkout time and the local user's IDs must not change a CI measurement.
+		map: header => ({
+			...header,
+			name: `package/${header.name}`,
+			mtime: new Date(0),
+			uid: 0,
+			gid: 0,
+			// eslint-disable-next-line no-bitwise -- Preserve the executable bits.
+			mode: header.mode & 0o111 ? 0o755 : 0o644,
+		}),
 	});
 	const gzip = zlib.createGzip();
 	gzip.on('data', (chunk: Buffer) => {

@@ -70,6 +70,29 @@ export default () => {
 			expect(result.stderr).not.toMatch(/secret|--ignore-scripts/);
 		});
 
+		test('selects script-disabled Yarn commands by the actual executable version', async () => {
+			await using fixture = await createFixture({
+				'package.json': '{"packageManager":"yarn@4.9.2"}',
+				yarn: `#!/bin/sh
+if [ "$1" = '--version' ]; then
+  echo "$TEST_VERSION"
+  exit 0
+fi
+echo "$1 $2 $YARN_NODE_LINKER $YARN_ENABLE_SCRIPTS"
+exit 2
+`,
+			});
+			await fsp.chmod(fixture.getPath('yarn'), 0o755);
+			const run = (version: string) => pkgSizeCli(fixture.path, ['install', 'example', '--json'], undefined, {
+				PATH: fixture.path,
+				TEST_VERSION: version,
+			});
+			const modern = await run('4.9.2');
+			expect(modern.stderr).toContain('add --mode=skip-build node-modules false');
+			const classic = await run('1.22.22');
+			expect(classic.stderr).toContain('add --ignore-scripts');
+		});
+
 		test('delegates dependency resolution, unsupported manifests and mixed inputs', async () => {
 			await using fixture = await createFixture({ npm: manager });
 			await fsp.chmod(fixture.getPath('npm'), 0o755);
@@ -78,8 +101,7 @@ export default () => {
 				{ dependencies: { a: '*' } },
 				{ optionalDependencies: { a: '*' } },
 				{ peerDependencies: { a: '*' } },
-				{ bundledDependencies: ['a'] },
-				{ bundleDependencies: true },
+				{ bundledDependencies: [] },
 				{ name: '../unsafe' },
 				{ name: undefined },
 				{ os: ['linux'] },

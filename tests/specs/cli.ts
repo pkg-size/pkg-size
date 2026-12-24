@@ -914,7 +914,7 @@ export default () => {
 				const result = await pkgSizeCli(fixture.path, ['install', 'is-odd', '--package-manager', 'yarn', '--json']);
 
 				// Skip test if yarn is not installed in the environment
-				if ('exitCode' in result && (result.stderr.includes('Command failed') || result.stderr.includes('spawn yarn ENOENT'))) {
+				if ('exitCode' in result && result.stderr.includes('Command failed (ENOENT): yarn')) {
 					return;
 				}
 

@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import { cli } from 'cleye';
 import {
-	withBundle, prepareBundleQuery, type BundleSession, type BundleOptions,
+	bundleWarnings, withBundle, prepareBundleQuery, type BundleSession, type BundleOptions,
 } from '../../bundle/index.js';
 import { getModules } from '../../bundle/modules.js';
 import { withConsumer } from '../../install/consumer.js';
@@ -107,7 +107,13 @@ const bundle = () => cli({
 			description: 'Toggle exports and measure the combined selection',
 		},
 	},
-	help: { description: 'Measure a minified browser ESM bundle' },
+	help: {
+		description: 'Measure a minified browser ESM bundle. Quote selectors with braces.',
+		examples: [
+			"pkg-size bundle 'date-fns@4.1.0{format,parse}' --json",
+			"pkg-size bundle '.{a}' './/sub{b}' --json",
+		],
+	},
 }, async (argv) => {
 	const selectors = argv._.selectors.length > 0 ? argv._.selectors : ['.'];
 	const {
@@ -164,8 +170,11 @@ const bundle = () => cli({
 				modules: await getModules(outputFiles),
 			});
 		}
-		const entry = 'entry' in result ? result.entry : result.entries.map(({ entry: name }) => name).join(', ');
-		return `${entry}: ${formatBundleSizes(result)}`;
+		const entries = 'entry' in result ? [result] : result.entries;
+		for (const warning of bundleWarnings(entries, result.externalImports)) {
+			console.error(`Warning: ${warning}`);
+		}
+		return `${entries.map(item => item.entry).join(', ')}: ${formatBundleSizes(result)}`;
 	});
 	console.log(report);
 });

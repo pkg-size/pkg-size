@@ -15,12 +15,24 @@ const packageEnd = (file: string) => {
 
 const scan = async (nodeModulesPath: string) => {
 	const files = await new Fdir()
+		.withErrors()
 		.withRelativePaths()
 		.withPathSeparator('/')
 		.filter(file => (!file.startsWith('.') || /^\.pnpm\/[^/]+\/node_modules\//.test(file))
 			&& !file.includes('/node_modules/.') && packageEnd(file) !== -1)
 		.crawl(nodeModulesPath)
 		.withPromise();
+	if (!files.length) {
+		const entries = await fsp.readdir(nodeModulesPath, { withFileTypes: true });
+		const linked = entries.some(entry => !entry.name.startsWith('.') && entry.isSymbolicLink());
+		const scopes = entries.filter(entry => entry.isDirectory() && entry.name.startsWith('@'));
+		const scoped = await Promise.all(scopes.map(entry => fsp.readdir(
+			path.join(nodeModulesPath, entry.name), { withFileTypes: true },
+		)));
+		if (linked || scoped.some(scope => scope.some(entry => entry.isSymbolicLink()))) {
+			throw new Error(`No local package files found in ${nodeModulesPath}. Check for linked packages or an external store.`);
+		}
+	}
 	const sizes = await pMap(files, async (file) => {
 		const stats = await fsp.stat(path.join(nodeModulesPath, file));
 		return stats.size;
