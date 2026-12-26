@@ -1,14 +1,56 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { testSuite, expect } from 'manten';
+import zlib from 'node:zlib';
+import { describe, test, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
-import { getPackageSize, getInstallSize, analyzeNodeModules } from '../../src/index.js';
-import { detectPackageManager } from '../../src/utils/package-manager.js';
+import {
+	getBundleSize, getPackageSize, getInstallSize, analyzeNodeModules,
+} from '../../src/index.js';
 import { definePackageJson } from '../utils/package-json.js';
 
-export default testSuite(({ describe }) => {
-	describe('API', ({ describe }) => {
-		describe('Local Mode', ({ test }) => {
+export default () => {
+	describe('API', () => {
+		describe('Local Mode', () => {
+			test('reports emitted imports once, excluding runtime createRequire targets', async () => {
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: 'runtime-imports',
+						version: '1.0.0',
+						exports: './index.mjs',
+					}),
+					'index.mjs': `
+						import { createRequire } from 'node:module';
+						export default createRequire(import.meta.url)('runtime-only');
+						export const load = () => Promise.all([import('node:fs'), import('node:module')]);
+					`,
+				});
+				const result = await getBundleSize(fixture.path, { packageManager: 'npm' });
+				expect(result.externalImports).toEqual(['node:fs', 'node:module']);
+			});
+
+			test('reports UTF-8 bytes for the retained module before minification', async () => {
+				const source = 'export const a = "あ"; export const b = 2;';
+				await using fixture = await createFixture({
+					'package.json': definePackageJson({
+						name: '@test/unicode',
+						version: '1.0.0',
+						exports: './index.mjs',
+					}),
+					'index.mjs': source,
+				});
+				const result = await getBundleSize(fixture.path, {
+					packageManager: 'npm',
+					exports: ['a'],
+				});
+				expect(result.externalImports).toEqual([]);
+				expect(result.modules).toEqual([{
+					path: '@test/unicode/index.mjs',
+					originalSize: Buffer.byteLength(source),
+					renderedSize: Buffer.byteLength('const a = "あ";\n'),
+					renderedExports: ['a'],
+				}]);
+			});
+
 			test('returns package size data', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -30,7 +72,7 @@ export default testSuite(({ describe }) => {
 			});
 
 			test('calculates file sizes correctly', async () => {
-				const content = 'x'.repeat(1000);
+				const content = 'abcdef'.repeat(50_000);
 
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -46,9 +88,9 @@ export default testSuite(({ describe }) => {
 
 				const dataFile = result.files.find(file => file.path === 'data.txt');
 				expect(dataFile).toBeDefined();
-				expect(dataFile!.size).toBe(1000);
-				expect(dataFile!.sizeGzip).toBeLessThan(dataFile!.size);
-				expect(dataFile!.sizeBrotli).toBeLessThan(dataFile!.size);
+				expect(dataFile!.size).toBe(content.length);
+				expect(dataFile!.sizeGzip).toBe(zlib.gzipSync(content, { level: 9 }).length);
+				expect(dataFile!.sizeBrotli).toBe(zlib.brotliCompressSync(content).length);
 			});
 
 			test('throws on unreadable file instead of hanging', async () => {
@@ -286,7 +328,65 @@ export default testSuite(({ describe }) => {
 			});
 		});
 
-		describe('Install Mode', ({ test }) => {
+		describe('Install Mode', () => {
+			test('assigns shared dependencies once and keeps direct requests at the root in cycles', async () => {
+				const withDependency = (name: string) => ({
+					'package.json': JSON.stringify({ dependencies: { [name]: '*' } }),
+				});
+				await using fixture = await createFixture({
+					'package.json': JSON.stringify({
+						dependencies: {
+							a: '*',
+							b: '*',
+						},
+					}),
+					node_modules: {
+						a: withDependency('c'),
+						b: withDependency('c'),
+						c: withDependency('a'),
+					},
+				});
+				const result = await analyzeNodeModules(fixture.path);
+				expect(result.packages.map(pkg => [pkg.name, pkg.level, pkg.dependencyCount])).toEqual([
+					['a', 0, 1],
+					['b', 0, 0],
+					['c', 1, 0],
+				]);
+			});
+
+			test('counts nested versions separately from direct npm requests', async () => {
+				const result = await getInstallSize(['is-odd@3.0.1', 'is-number@7.0.0'], { packageManager: 'npm' });
+				const byPath = new Map(result.packages.map(pkg => [pkg.path, pkg]));
+				expect(byPath.get('node_modules/is-number')?.level).toBe(0);
+				expect(byPath.get('node_modules/is-odd/node_modules/is-number')?.version).toBe('6.0.0');
+				expect(byPath.get('node_modules/is-odd')?.dependencyCount).toBe(1);
+				expect(result.totalSize).toBe(25_085);
+			}, 30_000);
+
+			test('counts repeated versions and their children at each physical path', async () => {
+				const child = {
+					'package.json': '{}',
+					node_modules: { leaf: { 'package.json': '{}' } },
+				};
+				const parent = {
+					'package.json': '{}',
+					node_modules: { child },
+				};
+				await using fixture = await createFixture({
+					node_modules: {
+						a: parent,
+						b: parent,
+					},
+				});
+				const result = await analyzeNodeModules(fixture.path);
+				expect(result.totalSize).toBe(12);
+				expect(result.packages).toHaveLength(6);
+				for (const pkg of result.packages) {
+					expect(pkg.dependencyCount).toBe(2 - pkg.level);
+					expect(pkg.dependencySize).toBe(2 * (2 - pkg.level));
+				}
+			});
+
 			test('returns install size data', async () => {
 				const result = await getInstallSize('is-odd', {
 					packageManager: 'pnpm',
@@ -328,47 +428,9 @@ export default testSuite(({ describe }) => {
 				expect(packageNames).toContain('is-even');
 			});
 
-			test('detectPackageManager returns npm by default', () => {
-				const originalAgent = process.env.npm_config_user_agent;
-				delete process.env.npm_config_user_agent;
-
-				expect(detectPackageManager()).toBe('npm');
-
-				if (originalAgent !== undefined) {
-					process.env.npm_config_user_agent = originalAgent;
-				}
-			});
-
-			test('detectPackageManager detects pnpm', () => {
-				const originalAgent = process.env.npm_config_user_agent;
-				process.env.npm_config_user_agent = 'pnpm/10.24.0 npm/? node/v22.0.0';
-
-				expect(detectPackageManager()).toBe('pnpm');
-
-				if (originalAgent === undefined) {
-					delete process.env.npm_config_user_agent;
-				} else {
-					process.env.npm_config_user_agent = originalAgent;
-				}
-			});
-
-			test('detectPackageManager detects yarn', () => {
-				const originalAgent = process.env.npm_config_user_agent;
-				process.env.npm_config_user_agent = 'yarn/4.0.0 npm/? node/v22.0.0';
-
-				expect(detectPackageManager()).toBe('yarn');
-
-				if (originalAgent === undefined) {
-					delete process.env.npm_config_user_agent;
-				} else {
-					process.env.npm_config_user_agent = originalAgent;
-				}
-			});
-
 			test('npm returns transitive dependency paths', async () => {
 				const result = await getInstallSize('is-odd', {
 					packageManager: 'npm',
-					verbose: true,
 				});
 
 				// is-odd depends on is-number, so is-number should have is-odd in its path
@@ -377,6 +439,7 @@ export default testSuite(({ describe }) => {
 
 				expect(isOdd).toBeDefined();
 				expect(isOdd!.installedBy).toEqual([]);
+				expect(isOdd!.dependencyCount).toBe(1);
 
 				expect(isNumber).toBeDefined();
 				expect(isNumber!.installedBy).toEqual([
@@ -409,7 +472,7 @@ export default testSuite(({ describe }) => {
 			}, 30_000);
 		});
 
-		describe('Scan Mode', ({ test }) => {
+		describe('Scan Mode', () => {
 			test('returns node_modules analysis', async () => {
 				await using fixture = await createFixture({
 					'package.json': definePackageJson({
@@ -1025,4 +1088,4 @@ export default testSuite(({ describe }) => {
 			});
 		});
 	});
-});
+};

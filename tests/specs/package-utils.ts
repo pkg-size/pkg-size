@@ -1,10 +1,10 @@
-import { testSuite, expect } from 'manten';
+import { describe, test, expect } from 'manten';
 import { createFixture } from 'fs-fixture';
 import { crawlNodeModulesOnce } from '../../src/install/utils/scanner.js';
 
-export default testSuite(({ describe }) => {
-	describe('package-utils', ({ describe }) => {
-		describe('crawlNodeModulesOnce', ({ test }) => {
+export default () => {
+	describe('package-utils', () => {
+		describe('crawlNodeModulesOnce', () => {
 			test('buckets files by regular package name', async () => {
 				await using fixture = await createFixture({
 					node_modules: {
@@ -202,4 +202,4 @@ export default testSuite(({ describe }) => {
 			});
 		});
 	});
-});
+};

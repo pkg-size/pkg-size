@@ -1,4 +1,4 @@
-import { testSuite, expect } from 'manten';
+import { describe, test, expect } from 'manten';
 import {
 	SortByType,
 	comparePackages,
@@ -12,15 +12,16 @@ const createPackage = (overrides: Partial<InstalledPackage>): InstalledPackage =
 	size: 1000,
 	files: [],
 	installedBy: [],
+	level: 0,
 	path: 'node_modules/test-package',
 	dependencySize: 0,
 	dependencyCount: 0,
 	...overrides,
 });
 
-export default testSuite(({ describe }) => {
-	describe('sorting', ({ describe }) => {
-		describe('SortByType', ({ test }) => {
+export default () => {
+	describe('sorting', () => {
+		describe('SortByType', () => {
 			test('parses single property with explicit direction', () => {
 				const result = SortByType('size:desc');
 				expect(result).toEqual([{
@@ -116,7 +117,7 @@ export default testSuite(({ describe }) => {
 			});
 		});
 
-		describe('comparePackages', ({ test }) => {
+		describe('comparePackages', () => {
 			test('sorts by single property ascending', () => {
 				const packages = [
 					createPackage({
@@ -510,4 +511,4 @@ export default testSuite(({ describe }) => {
 			});
 		});
 	});
-});
+};

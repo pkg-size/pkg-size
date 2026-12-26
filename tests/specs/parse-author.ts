@@ -1,9 +1,9 @@
-import { testSuite, expect } from 'manten';
+import { describe, test, expect } from 'manten';
 import { parseAuthor, getAuthorDisplayName } from '../../src/utils/parse-author.js';
 
-export default testSuite(({ describe }) => {
-	describe('parseAuthor', ({ describe }) => {
-		describe('name only', ({ test }) => {
+export default () => {
+	describe('parseAuthor', () => {
+		describe('name only', () => {
 			test('plain name', () => {
 				expect(parseAuthor('Acme Inc.')).toEqual({ name: 'Acme Inc.' });
 			});
@@ -23,7 +23,7 @@ export default testSuite(({ describe }) => {
 			});
 		});
 
-		describe('name with email', ({ test }) => {
+		describe('name with email', () => {
 			test('standard format', () => {
 				expect(parseAuthor('John Smith <john@example.com>')).toEqual({
 					name: 'John Smith',
@@ -46,7 +46,7 @@ export default testSuite(({ describe }) => {
 			});
 		});
 
-		describe('name with URL', ({ test }) => {
+		describe('name with URL', () => {
 			test('https URL', () => {
 				expect(parseAuthor('John Smith (https://github.com/johnsmith)')).toEqual({
 					name: 'John Smith',
@@ -55,9 +55,10 @@ export default testSuite(({ describe }) => {
 			});
 
 			test('http URL', () => {
-				expect(parseAuthor('Jane Doe (http://example.io/)')).toEqual({
+				const url = 'http://localhost:8080/';
+				expect(parseAuthor(`Jane Doe (${url})`)).toEqual({
 					name: 'Jane Doe',
-					url: 'http://example.io/',
+					url,
 				});
 			});
 
@@ -77,7 +78,7 @@ export default testSuite(({ describe }) => {
 			});
 		});
 
-		describe('name with email and URL', ({ test }) => {
+		describe('name with email and URL', () => {
 			test('all three parts', () => {
 				expect(parseAuthor('Tom Brown <tom@example.com> (https://tombrown.com)'))
 					.toEqual({
@@ -88,10 +89,11 @@ export default testSuite(({ describe }) => {
 			});
 
 			test('http URL', () => {
-				expect(parseAuthor('Sam W. Wilson <s@test.me> (http://blog.test.me/)')).toEqual({
+				const url = 'http://localhost:8080/blog/';
+				expect(parseAuthor(`Sam W. Wilson <s@test.me> (${url})`)).toEqual({
 					name: 'Sam W. Wilson',
 					email: 's@test.me',
-					url: 'http://blog.test.me/',
+					url,
 				});
 			});
 
@@ -104,7 +106,7 @@ export default testSuite(({ describe }) => {
 			});
 		});
 
-		describe('email only', ({ test }) => {
+		describe('email only', () => {
 			// parse-author treats bare email as name (no angle brackets)
 			test('bare email is treated as name', () => {
 				expect(parseAuthor('user@example.com')).toEqual({ name: 'user@example.com' });
@@ -117,14 +119,15 @@ export default testSuite(({ describe }) => {
 			});
 		});
 
-		describe('URL only', ({ test }) => {
+		describe('URL only', () => {
 			// parse-author treats bare URL as name (no parentheses)
 			test('bare https URL is treated as name', () => {
 				expect(parseAuthor('https://example.com')).toEqual({ name: 'https://example.com' });
 			});
 
 			test('bare http URL is treated as name', () => {
-				expect(parseAuthor('http://example.com')).toEqual({ name: 'http://example.com' });
+				const url = 'http://localhost:8080/';
+				expect(parseAuthor(url)).toEqual({ name: url });
 			});
 
 			test('URL in parentheses only', () => {
@@ -132,7 +135,7 @@ export default testSuite(({ describe }) => {
 			});
 		});
 
-		describe('quoted names', ({ test }) => {
+		describe('quoted names', () => {
 			test('single quotes with email', () => {
 				expect(parseAuthor("'Jane Doe' <jane@example.com>")).toEqual({
 					name: 'Jane Doe',
@@ -158,7 +161,7 @@ export default testSuite(({ describe }) => {
 
 		// parse-author does NOT strip social handles - they become part of the name
 		// This is actually better behavior than our previous implementation
-		describe('social handles (preserved by parse-author)', ({ test }) => {
+		describe('social handles (preserved by parse-author)', () => {
 			test('name with handle keeps full string', () => {
 				expect(parseAuthor('Test Author @testhandle')).toEqual({
 					name: 'Test Author @testhandle',
@@ -176,18 +179,18 @@ export default testSuite(({ describe }) => {
 			});
 		});
 
-		describe('empty and invalid', ({ test }) => {
+		describe('empty and invalid', () => {
 			test('empty string', () => {
 				expect(parseAuthor('')).toBeNull();
 			});
 
 			test('whitespace only', () => {
-				expect(parseAuthor('   ')).toBeNull();
+				expect(parseAuthor(' '.repeat(3))).toBeNull();
 			});
 		});
 
 		// parse-author handles many edge cases better than our previous implementation
-		describe('edge cases and malformed input', ({ test }) => {
+		describe('edge cases and malformed input', () => {
 			// parse-author preserves @ in names (no aggressive handle stripping)
 			test('organization with @ in name (preserved)', () => {
 				expect(parseAuthor('My Org @ Scope')).toEqual({ name: 'My Org @ Scope' });
@@ -199,8 +202,8 @@ export default testSuite(({ describe }) => {
 
 			// parse-author can't parse these, fallback preserves as name
 			test('URL not at end (fallback)', () => {
-				expect(parseAuthor('Name (http://site.com) [maintainer]')).toEqual({
-					name: 'Name (http://site.com) [maintainer]',
+				expect(parseAuthor('Name (https://site.com) [maintainer]')).toEqual({
+					name: 'Name (https://site.com) [maintainer]',
 				});
 			});
 
@@ -246,7 +249,7 @@ export default testSuite(({ describe }) => {
 		});
 
 		// Real-world patterns (with anonymized data)
-		describe('real-world patterns', ({ test }) => {
+		describe('real-world patterns', () => {
 			test('quoted name with email', () => {
 				expect(parseAuthor("'James Wilson' <james@example.com>")).toEqual({
 					name: 'James Wilson',
@@ -275,7 +278,7 @@ export default testSuite(({ describe }) => {
 		});
 	});
 
-	describe('getAuthorDisplayName', ({ test }) => {
+	describe('getAuthorDisplayName', () => {
 		test('returns name when present', () => {
 			expect(getAuthorDisplayName({
 				name: 'John',
@@ -308,4 +311,4 @@ export default testSuite(({ describe }) => {
 			expect(getAuthorDisplayName(undefined)).toBeNull();
 		});
 	});
-});
+};

@@ -1,4 +1,4 @@
-import { command } from 'cleye';
+import { cli } from 'cleye';
 import { dim } from 'ansis';
 import { getInstallSize } from '../../install/index.js';
 import { detectPackageManager } from '../../utils/package-manager.js';
@@ -12,17 +12,7 @@ import {
 	renderPackagesTable,
 	renderGroupedPackagesTable,
 } from '../ui/packages-table.js';
-
-const packageManagers = ['npm', 'pnpm', 'yarn'] as const;
-
-type PackageManager = typeof packageManagers[number];
-
-const PackageManagerType = (value: string): PackageManager => {
-	if (!packageManagers.includes(value as PackageManager)) {
-		throw new Error(`Invalid package manager: "${value}". Must be: npm, pnpm, or yarn`);
-	}
-	return value as PackageManager;
-};
+import { packageManagerFlag } from '../flags.js';
 
 const formatTime = (ms: number): string => {
 	if (ms < 1000) {
@@ -31,15 +21,10 @@ const formatTime = (ms: number): string => {
 	return `${(ms / 1000).toFixed(1)}s`;
 };
 
-export const installCommand = command({
-	name: 'install',
+const install = () => cli({
 	parameters: ['<packages...>'],
 	flags: {
-		packageManager: {
-			type: PackageManagerType,
-			alias: 'p',
-			description: 'Package manager to use (npm, pnpm, yarn). Auto-detected by default.',
-		},
+		packageManager: packageManagerFlag,
 		sortBy: {
 			type: SortByType,
 			alias: 's',
@@ -128,3 +113,5 @@ export const installCommand = command({
 		verbose,
 	});
 });
+
+export default install;
